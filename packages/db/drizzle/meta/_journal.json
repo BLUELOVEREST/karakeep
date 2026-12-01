@@ -708,6 +708,13 @@
       "when": 1796093353892,
       "tag": "0100_coolapk_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "6",
+      "when": 1796105590505,
+      "tag": "0101_upstream_v0350_schema",
+      "breakpoints": true
     }
   ]
 }

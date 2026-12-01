@@ -67,7 +67,7 @@ vi.mock("@karakeep/shared-server", () => ({
   silentDeleteAsset: mocks.silentDeleteAsset,
 }));
 
-vi.mock("workerUtils", () => ({
+vi.mock("../../workerUtils", () => ({
   updateAsset: mocks.updateAsset,
 }));
 

@@ -13,7 +13,10 @@ export default function CaptureEventsPage() {
     refetchInterval: 15000,
   });
   return (
-    <SettingsPage title="Capture events">
+    <SettingsPage
+      title="Capture events"
+      description="Recent bookmark capture results and failures."
+    >
       {events.isError && (
         <p role="alert" className="text-destructive">
           Unable to load capture events.

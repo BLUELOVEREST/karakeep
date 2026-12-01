@@ -11,10 +11,10 @@ const m = vi.hoisted(() => ({
   set: vi.fn(),
   runner: vi.fn(),
 }));
-vi.mock("metrics", () => ({
+vi.mock("../../metrics", () => ({
   workerStatsCounter: { labels: () => ({ inc: vi.fn() }) },
 }));
-vi.mock("workerTracing", () => ({
+vi.mock("../../workerTracing", () => ({
   withWorkerTracing: (_: string, fn: unknown) => fn,
   withWorkerEventLog: (_: string, fn: unknown) => fn,
 }));

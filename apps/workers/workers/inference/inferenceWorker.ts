@@ -1,6 +1,4 @@
-import { eq } from "drizzle-orm";
-import { workerStatsCounter } from "metrics";
-import { withWorkerEventLog, withWorkerTracing } from "workerTracing";
+import { and, eq } from "drizzle-orm";
 
 import type { ZOpenAIRequest } from "@karakeep/shared-server";
 import { db } from "@karakeep/db";
@@ -15,7 +13,9 @@ import serverConfig from "@karakeep/shared/config";
 import logger from "@karakeep/shared/logger";
 import { DequeuedJob, getQueueClient } from "@karakeep/shared/queueing";
 
-import { runSummarization } from "./summarize";
+import { workerStatsCounter } from "../../metrics";
+import { withWorkerEventLog, withWorkerTracing } from "../../workerTracing";
+import { runSummarization, SummarizationOutcome } from "./summarize";
 import { runTagging } from "./tagging";
 
 async function attemptMarkStatus(
@@ -41,12 +41,42 @@ async function attemptMarkStatus(
   }
 }
 
+/**
+ * Clears the `pending` status of a job that was skipped without doing any work,
+ * so it does not sit as "summarizing" forever. Mirrors what the crawler does
+ * when a job will never produce a result.
+ */
+async function attemptClearPendingStatus(jobData: object | undefined) {
+  if (!jobData) {
+    return;
+  }
+  try {
+    const request = zOpenAIRequestSchema.parse(jobData);
+    const column =
+      request.type === "summarize"
+        ? bookmarks.summarizationStatus
+        : bookmarks.taggingStatus;
+    await db
+      .update(bookmarks)
+      .set(
+        request.type === "summarize"
+          ? { summarizationStatus: null }
+          : { taggingStatus: null },
+      )
+      .where(and(eq(bookmarks.id, request.bookmarkId), eq(column, "pending")));
+  } catch (e) {
+    logger.error(
+      `Something went wrong when clearing the summarization status: ${e}`,
+    );
+  }
+}
+
 export class OpenAiWorker {
   static async build() {
     logger.info("Starting inference worker ...");
     const worker = (await getQueueClient())!.createRunner<
       ZOpenAIRequest,
-      "completed" | "skipped"
+      "completed" | SummarizationOutcome
     >(
       OpenAIQueue,
       {
@@ -58,10 +88,11 @@ export class OpenAiWorker {
           workerStatsCounter.labels("inference", result).inc();
           const jobId = job.id;
           logger.info(`[inference][${jobId}] ${result}`);
-          await attemptMarkStatus(
-            job.data,
-            result === "completed" ? "success" : null,
-          );
+          if (result === "skipped") {
+            await attemptClearPendingStatus(job.data);
+            return;
+          }
+          await attemptMarkStatus(job.data, "success");
         },
         onError: async (job) => {
           workerStatsCounter.labels("inference", "failed").inc();
@@ -88,7 +119,7 @@ export class OpenAiWorker {
 
 async function runOpenAI(
   job: DequeuedJob<ZOpenAIRequest>,
-): Promise<"completed" | "skipped"> {
+): Promise<"completed" | SummarizationOutcome> {
   const jobId = job.id;
 
   const request = zOpenAIRequestSchema.safeParse(job.data);

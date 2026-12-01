@@ -16,18 +16,18 @@ vi.mock("fs", () => ({
       mkdir: vi.fn(),
       readdir: async () => ["new-video.mp4"],
       stat: async () => ({ size: 10 }),
-      unlink: vi.fn(),
+      rm: vi.fn(),
       copyFile: vi.fn(),
     },
   },
 }));
 vi.mock("execa", () => ({ execa: mocks.execute }));
-vi.mock("metrics", () => ({ workerStatsCounter: {} }));
-vi.mock("workerTracing", () => ({
+vi.mock("../metrics", () => ({ workerStatsCounter: {} }));
+vi.mock("../workerTracing", () => ({
   withWorkerEventLog: vi.fn(),
   withWorkerTracing: vi.fn(),
 }));
-vi.mock("network", () => ({
+vi.mock("../network", () => ({
   selectRunProxies: () => ({}),
   getProxyAgent: () => null,
   resolveValidatedRedirectUrl: async (url: string) => new URL(url),

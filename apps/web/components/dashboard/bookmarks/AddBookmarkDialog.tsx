@@ -17,11 +17,19 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Plus } from "lucide-react";
+import { useNewItemTargetStore } from "@/lib/store/useNewItemTargetStore";
+import { useBookmarkDisplaySettings } from "@/lib/userLocalSettings/bookmarksLayout";
 
 import BookmarkEditorForm from "./BookmarkEditorForm";
 
 export default function AddBookmarkDialog() {
   const [open, setOpen] = useState(false);
+  const { showNewItemCard } = useBookmarkDisplaySettings();
+  const newItemTarget = useNewItemTargetStore((state) => state.query);
+
+  if (!showNewItemCard && newItemTarget) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

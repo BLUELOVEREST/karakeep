@@ -147,13 +147,55 @@ test("comment migration keeps existing bookmarks and defaults to no polling", ()
       INSERT INTO bookmarks (id, createdAt, userId) VALUES ('b1', 1700000000, 'u1');
       INSERT INTO bookmarkLinks (id, url, title) VALUES ('b1', 'https://www.coolapk.com/feed/42', 'Saved post');
     `);
-    assert.deepEqual(migrate(db), ["0100_coolapk_comments"]);
+    assert.deepEqual(
+      migrate(db),
+      entries.slice(100).map((entry) => entry.tag),
+    );
     const link = db
       .prepare("SELECT * FROM bookmarkLinks WHERE id = 'b1'")
       .get();
     assert.equal(link.title, "Saved post");
     assert.equal(link.coolapkCommentsAuto, 0);
     assert.equal(link.coolapkComments, null);
+  } finally {
+    db.close();
+  }
+});
+
+test("v0.35.0 adds upstream tables and indexes without replacing fork history", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    const deployed = entries.slice(0, 101);
+    migrate(db, deployed);
+    const history = db.prepare(
+      "SELECT * FROM __drizzle_migrations ORDER BY id LIMIT 101",
+    );
+    const before = history.all();
+    assert.equal(deployed.at(-1).tag, "0100_coolapk_comments");
+    assert.equal(migrate(db)[0], "0101_upstream_v0350_schema");
+    assert.deepEqual(history.all(), before);
+    assert.equal(
+      db.prepare("SELECT count(*) AS count FROM inAppSubscriptions").get()
+        .count,
+      0,
+    );
+    const highlightColumns = db.prepare("PRAGMA table_info(highlights)").all();
+    for (const name of ["prefix", "suffix"]) {
+      assert.ok(highlightColumns.some((column) => column.name === name));
+    }
+    assert.ok(
+      db
+        .prepare("PRAGMA index_list(assets)")
+        .all()
+        .some((index) => index.name === "assets_userId_size_idx"),
+    );
+    assert.ok(
+      db
+        .prepare("PRAGMA index_list(highlights)")
+        .all()
+        .some((index) => index.name === "highlights_userId_createdAt_id_idx"),
+    );
   } finally {
     db.close();
   }

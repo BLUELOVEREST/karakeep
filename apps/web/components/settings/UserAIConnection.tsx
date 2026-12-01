@@ -3,10 +3,30 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { TRPCClientError } from "@trpc/client";
-import Select from "react-select";
-import { Download, FlaskConical, Save, Trash2 } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Download,
+  FlaskConical,
+  Save,
+  Trash2,
+} from "lucide-react";
 import { ActionButton } from "@/components/ui/action-button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { selectTriggerClass } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useTranslation } from "@/lib/i18n/client";
 import { useTRPC } from "@karakeep/shared-react/trpc";
@@ -39,6 +59,7 @@ function ModelPicker({
 }) {
   const { t } = useTranslation();
   const [manual, setManual] = useState(false);
+  const [open, setOpen] = useState(false);
   const id = `user-ai-${kind}-model`;
   const groups = [...new Set(models.map((model) => model.group))];
   return (
@@ -64,37 +85,67 @@ function ModelPicker({
           onChange={(event) => onChange(event.target.value)}
         />
       ) : (
-        <Select
-          inputId={id}
-          isSearchable
-          isClearable={kind === "vision"}
-          className="text-sm"
-          classNamePrefix="user-ai-model"
-          unstyled
-          classNames={{
-            control: () => "min-h-10 rounded-md border bg-background px-3",
-            menu: () =>
-              "z-50 rounded-md border bg-popover text-popover-foreground shadow-md",
-            menuList: () => "max-h-64 overflow-auto",
-            option: ({ isFocused }) =>
-              `break-all px-3 py-2 ${isFocused ? "bg-accent" : ""}`,
-            groupHeading: () => "px-3 py-1 text-xs text-muted-foreground",
-            input: () => "text-foreground",
-            valueContainer: () => "min-w-0",
-            singleValue: () => "truncate",
-            placeholder: () => "text-muted-foreground",
-          }}
-          value={value ? { value, label: value } : null}
-          onChange={(option) => onChange(option?.value ?? "")}
-          placeholder={t("settings.ai.user_ai.select_model")}
-          noOptionsMessage={() => t("settings.ai.user_ai.no_models")}
-          options={groups.map((group) => ({
-            label: group ?? t("settings.ai.user_ai.ungrouped"),
-            options: models
-              .filter((model) => model.group === group)
-              .map((model) => ({ value: model.id, label: model.id })),
-          }))}
-        />
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <button id={id} type="button" className={selectTriggerClass}>
+              <span
+                className={value ? "min-w-0 truncate" : "text-muted-foreground"}
+              >
+                {value || t("settings.ai.user_ai.select_model")}
+              </span>
+              <ChevronDown className="size-4 opacity-50" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            className="w-[--radix-popover-trigger-width] p-0"
+          >
+            <Command label={t(`settings.ai.user_ai.${kind}_model`)}>
+              <CommandInput
+                placeholder={t("settings.ai.user_ai.search_models")}
+              />
+              <CommandList>
+                <CommandEmpty>
+                  {t("settings.ai.user_ai.no_models")}
+                </CommandEmpty>
+                {kind === "vision" && value && (
+                  <CommandItem
+                    onSelect={() => {
+                      onChange("");
+                      setOpen(false);
+                    }}
+                  >
+                    {t("settings.ai.user_ai.clear_model")}
+                  </CommandItem>
+                )}
+                {groups.map((group) => (
+                  <CommandGroup
+                    key={group ?? ""}
+                    heading={group ?? t("settings.ai.user_ai.ungrouped")}
+                  >
+                    {models
+                      .filter((model) => model.group === group)
+                      .map((model) => (
+                        <CommandItem
+                          key={model.id}
+                          value={model.id}
+                          onSelect={() => {
+                            onChange(model.id);
+                            setOpen(false);
+                          }}
+                        >
+                          <span className="min-w-0 break-all">{model.id}</span>
+                          {model.id === value && (
+                            <Check className="ml-auto size-4 shrink-0" />
+                          )}
+                        </CommandItem>
+                      ))}
+                  </CommandGroup>
+                ))}
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
       )}
       {loaded && value && !models.some((model) => model.id === value) && (
         <p className="text-sm text-muted-foreground">

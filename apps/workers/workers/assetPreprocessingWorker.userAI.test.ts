@@ -9,8 +9,8 @@ const m = vi.hoisted(() => ({
   terminate: vi.fn(),
 }));
 vi.mock("@karakeep/db", () => ({ db: {} }));
-vi.mock("metrics", () => ({ workerStatsCounter: {} }));
-vi.mock("workerTracing", () => ({
+vi.mock("../metrics", () => ({ workerStatsCounter: {} }));
+vi.mock("../workerTracing", () => ({
   withWorkerTracing: vi.fn(),
   withWorkerEventLog: vi.fn(),
 }));
@@ -25,7 +25,7 @@ vi.mock("tesseract.js", () => ({
   }),
 }));
 vi.mock("@karakeep/shared/config", () => ({
-  default: { ocr: { langs: ["eng"], confidenceThreshold: 0 } },
+  default: { sandbox: {}, ocr: { langs: ["eng"], confidenceThreshold: 0 } },
 }));
 beforeEach(() => {
   vi.clearAllMocks();
@@ -39,10 +39,10 @@ it("uses only the asset owner's vision client and propagates cancellation", asyn
   const signal = new AbortController().signal;
   expect(
     await readImageTextWithLLM(
+      { jobId: "test", abortSignal: signal },
       Buffer.from("image"),
       "image/png",
       "owner",
-      signal,
     ),
   ).toBe("personal OCR");
   expect(m.client).toHaveBeenCalledWith(expect.anything(), "owner", "vision");
@@ -58,10 +58,10 @@ it("falls back to local OCR when personal vision is unavailable", async () => {
   m.client.mockResolvedValue(null);
   expect(
     await readImageTextWithLLM(
+      { jobId: "test", abortSignal: new AbortController().signal },
       Buffer.from("image"),
       "image/png",
       "owner",
-      new AbortController().signal,
     ),
   ).toBe("local OCR");
   expect(m.terminate).toHaveBeenCalledOnce();

@@ -11,8 +11,8 @@ import { pipeline } from "stream/promises";
 import { dataUriToBuffer } from "data-uri-to-buffer";
 import type { MimeBuffer } from "data-uri-to-buffer";
 import { execa } from "execa";
-import { fetchWithProxy, getBookmarkDomain } from "network";
-import type { RunProxyConfig } from "network";
+import { fetchWithProxy, getBookmarkDomain } from "../../network";
+import type { RunProxyConfig } from "../../network";
 
 import { db } from "@karakeep/db";
 import { getTracer, QuotaService, withSpan } from "@karakeep/shared-server";

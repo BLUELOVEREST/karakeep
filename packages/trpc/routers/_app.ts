@@ -12,6 +12,7 @@ import { importSessionsRouter } from "./importSessions";
 import { invitesAppRouter } from "./invites";
 import { listsAppRouter } from "./lists";
 import { promptsAppRouter } from "./prompts";
+import { problemReportsAppRouter } from "./problemReports";
 import { publicBookmarks } from "./publicBookmarks";
 import { resolverSettingsRouter } from "./resolverSettings";
 import { rulesAppRouter } from "./rules";
@@ -43,6 +44,7 @@ export const appRouter = router({
   subscriptions: subscriptionsRouter,
   config: configAppRouter,
   resolverSettings: resolverSettingsRouter,
+  problemReports: problemReportsAppRouter,
 });
 // export type definition of API
 export type AppRouter = typeof appRouter;

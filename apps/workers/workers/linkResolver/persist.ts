@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { eq } from "drizzle-orm";
-import { updateAsset } from "workerUtils";
+import { updateAsset } from "../../workerUtils";
 
 import { db } from "@karakeep/db";
 import { assets, AssetTypes, bookmarkLinks } from "@karakeep/db/schema";
@@ -25,7 +25,7 @@ import {
 } from "../utils/resolverAssetStorage";
 import type { StructuredCrawlError } from "../utils/crawlError";
 import { replaceArchivedAssetUrls } from "./mediaArchive";
-import type { RunProxyConfig } from "network";
+import type { RunProxyConfig } from "../../network";
 import type { ResolvedLinkAsset, ResolvedLinkContent } from "./types";
 
 export interface PersistResolvedLinkContentArgs {

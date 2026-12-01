@@ -10,8 +10,8 @@ const m = vi.hoisted(() => ({
   reindex: vi.fn(),
   log: vi.fn(),
 }));
-vi.mock("network", () => ({ getBookmarkDomain: vi.fn() }));
-vi.mock("trpc", () => ({ buildImpersonatingTRPCClient: vi.fn() }));
+vi.mock("../../network", () => ({ getBookmarkDomain: vi.fn() }));
+vi.mock("../../trpc", () => ({ buildImpersonatingTRPCClient: vi.fn() }));
 vi.mock("@karakeep/db", () => ({
   db: {
     query: {
@@ -110,7 +110,7 @@ it("skips explicitly disabled summaries", async () => {
 it("runs explicitly enabled summary despite global gate", async () => {
   m.user.mockResolvedValue({ autoSummarizationEnabled: true });
   m.infer.mockResolvedValue({ response: "summary", totalTokens: 1 });
-  expect(await runSummarization("bookmark", job, client)).toBe("completed");
+  expect(await runSummarization("bookmark", job, client)).toBe("summarized");
   expect(m.reindex).toHaveBeenCalledOnce();
 });
 it("propagates unsupported summary content as skipped", async () => {

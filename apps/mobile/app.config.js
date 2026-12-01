@@ -34,7 +34,7 @@ export default {
           scheme: "karakeep",
         }),
     slug: "hoarder",
-    version: "1.13.0",
+    version: "1.15.0",
     orientation: "portrait",
     icon: "./assets/icon.png",
     userInterfaceStyle: "automatic",
@@ -69,7 +69,7 @@ export default {
           NSAllowsArbitraryLoads: true,
         },
       },
-      buildNumber: "51",
+      buildNumber: "57",
     },
     android: {
       ...(GOOGLE_SERVICES_FILE
@@ -93,7 +93,7 @@ export default {
       package: IS_DEV
         ? "app.hoarder.hoardermobile.dev"
         : "app.hoarder.hoardermobile",
-      versionCode: 51,
+      versionCode: 57,
     },
     plugins: [
       ...(GOOGLE_SERVICES_FILE
@@ -135,14 +135,11 @@ export default {
             targetSdkVersion: 36,
             ndkVersion: "27.1.12297006",
           },
-          ios: {
-            // Apps built with the iOS 27 SDK (Xcode 27) must use the UIScene
-            // lifecycle. Can be removed on SDK 58+, where it's the default.
-            enableSceneSupport: true,
-          },
         },
       ],
+      "expo-image",
       "expo-sharing",
+      "expo-status-bar",
       "expo-web-browser",
       [
         "@sentry/react-native/expo",
