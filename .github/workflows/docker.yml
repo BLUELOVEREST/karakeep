@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Setup repo
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@v4.3.1
         with:
           persist-credentials: false
 
@@ -48,7 +48,7 @@ jobs:
           echo "sha_tag=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push AIO
-        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        uses: docker/build-push-action@v5.4.0
         with:
           context: .
           file: docker/Dockerfile
