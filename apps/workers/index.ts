@@ -28,6 +28,7 @@ import logger from "@karakeep/shared/logger";
 
 import { shutdownPromise } from "./exit";
 import { CookieCloudWorker } from "./workers/cookieCloudWorker";
+import { CoolapkCommentsWorker } from "./workers/coolapkCommentsWorker";
 import { PushWorker } from "./workers/pushWorker";
 
 let backupSchedulingWorker:
@@ -147,6 +148,8 @@ async function main() {
   await startQueue();
   const cookieCloudWorker = new CookieCloudWorker();
   if (isWorkerEnabled("adminMaintenance")) await cookieCloudWorker.start();
+  const coolapkCommentsWorker = new CoolapkCommentsWorker();
+  if (isWorkerEnabled("adminMaintenance")) coolapkCommentsWorker.start();
   const pushWorker = new PushWorker();
   if (isWorkerEnabled("adminMaintenance")) pushWorker.start();
 
@@ -183,6 +186,7 @@ async function main() {
     `Shutting down ${workers.map((w) => w.name).join(", ")} workers ...`,
   );
   cookieCloudWorker.stop();
+  coolapkCommentsWorker.stop();
   await pushWorker.stop();
 
   if (workers.some((w) => w.name === "feed")) {

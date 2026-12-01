@@ -44,8 +44,10 @@ import {
   ZBookmarkedLink,
 } from "@karakeep/shared/types/bookmarks";
 import { READER_FONT_FAMILIES } from "@karakeep/shared/types/readers";
+import { isCoolapkFeedUrl } from "@karakeep/shared/types/coolapkComments";
 
 import { contentRendererRegistry } from "./content-renderers";
+import CoolapkCommentsSection from "./CoolapkCommentsSection";
 import ReaderSettingsPopover from "./ReaderSettingsPopover";
 import ReaderView from "./ReaderView";
 import SavedPageOverview from "./SavedPageOverview";
@@ -270,6 +272,9 @@ export default function LinkContentSection({
           bookmarkId={bookmark.id}
           readOnly={!isOwner}
         />
+        {isOwner && isCoolapkFeedUrl(bookmark.content.url) && (
+          <CoolapkCommentsSection bookmarkId={bookmark.id} />
+        )}
       </div>
     );
   } else if (section === "archive") {

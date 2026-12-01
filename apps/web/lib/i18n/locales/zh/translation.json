@@ -1045,6 +1045,16 @@
     "attached_by_you": "{{count}} 个由您创建",
     "attached_by_ai": "{{count}} 个由 AI 创建"
   },
+  "coolapk_comments": {
+    "title": "酷安评论",
+    "auto": "每 6 小时自动刷新",
+    "loading": "正在加载已保存的评论…",
+    "failed": "评论刷新失败，已保存的评论不受影响。",
+    "partial": "只获取到了部分评论。",
+    "updated": "最近保存：{{date}}",
+    "empty": "暂无已保存的评论。",
+    "not_refreshed": "暂时无法刷新评论。"
+  },
   "preview": {
     "view_original": "查看原文",
     "cached_content": "缓存内容",

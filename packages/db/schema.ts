@@ -16,6 +16,7 @@ import type { ZApiKeyScope } from "@karakeep/shared/types/apiKeys";
 import { API_KEY_FULL_ACCESS_SCOPE } from "@karakeep/shared/types/apiKeys";
 import { BookmarkTypes } from "@karakeep/shared/types/bookmarks";
 import type { ZReaderViewReason } from "@karakeep/shared/types/bookmarks";
+import type { CoolapkComment } from "@karakeep/shared/types/coolapkComments";
 
 function createdAtField(colName = "createdAt") {
   return integer(colName, { mode: "timestamp" })
@@ -393,8 +394,25 @@ export const bookmarkLinks = sqliteTable(
     // When the pre-crawl probe last extracted and stored this link's metadata.
     // Lets crawl retries skip re-fetching it.
     probeMetadataAt: integer("probeMetadataAt", { mode: "timestamp" }),
+    coolapkComments: text("coolapkComments", { mode: "json" }).$type<
+      CoolapkComment[]
+    >(),
+    coolapkCommentsAuto: integer("coolapkCommentsAuto", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    coolapkCommentsAttempt: integer("coolapkCommentsAttempt"),
+    coolapkCommentsUpdated: integer("coolapkCommentsUpdated"),
+    coolapkCommentsStatus: text("coolapkCommentsStatus", {
+      enum: ["success", "partial", "failed"],
+    }),
   },
-  (bl) => [index("bookmarkLinks_url_idx").on(bl.url)],
+  (bl) => [
+    index("bookmarkLinks_url_idx").on(bl.url),
+    index("bookmarkLinks_coolapk_comments_due_idx").on(
+      bl.coolapkCommentsAuto,
+      bl.coolapkCommentsAttempt,
+    ),
+  ],
 );
 
 export const enum AssetTypes {

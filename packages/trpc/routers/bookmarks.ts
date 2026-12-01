@@ -26,6 +26,7 @@ import {
   LowPriorityCrawlerQueue,
   OpenAIQueue,
   QueuePriority,
+  refreshCoolapkComments,
   QuotaService,
   SUPPORTED_BOOKMARK_ASSET_TYPES,
   triggerSearchReindex,
@@ -62,6 +63,7 @@ import {
   zUpdateBookmarksRequestSchema,
 } from "@karakeep/shared/types/bookmarks";
 import type { ZBookmarkTags } from "@karakeep/shared/types/tags";
+import { isCoolapkFeedUrl } from "@karakeep/shared/types/coolapkComments";
 import { ANCHOR_TEXT_MAX_LENGTH } from "@karakeep/shared/utils/reading-progress-dom";
 import { normalizeTagName } from "@karakeep/shared/utils/tag";
 import { getVectorStoreClient } from "@karakeep/shared/vectorStore";
@@ -240,6 +242,69 @@ async function shouldUseLowPriorityQueues(
 }
 
 export const bookmarksAppRouter = router({
+  coolapkComments: bookmarksProcedure
+    .input(z.object({ bookmarkId: z.string() }))
+    .use(ensureBookmarkOwnership)
+    .query(async ({ ctx, input }) => {
+      const link = await ctx.db.query.bookmarkLinks.findFirst({
+        where: eq(bookmarkLinks.id, input.bookmarkId),
+        columns: {
+          url: true,
+          coolapkComments: true,
+          coolapkCommentsAuto: true,
+          coolapkCommentsStatus: true,
+          coolapkCommentsUpdated: true,
+        },
+      });
+      if (!link || !isCoolapkFeedUrl(link.url)) return null;
+      return {
+        items: link.coolapkComments ?? [],
+        auto: link.coolapkCommentsAuto,
+        status: link.coolapkCommentsStatus,
+        updatedAt: link.coolapkCommentsUpdated,
+        configured: !!serverConfig.crawler.coolapkResolverEndpoint,
+      };
+    }),
+  setCoolapkCommentsAuto: bookmarksProcedure
+    .input(z.object({ bookmarkId: z.string(), enabled: z.boolean() }))
+    .use(ensureBookmarkOwnership)
+    .mutation(async ({ ctx, input }) => {
+      const link = await ctx.db.query.bookmarkLinks.findFirst({
+        where: eq(bookmarkLinks.id, input.bookmarkId),
+        columns: { url: true },
+      });
+      if (!link || !isCoolapkFeedUrl(link.url)) {
+        throw new TRPCError({ code: "BAD_REQUEST" });
+      }
+      await ctx.db
+        .update(bookmarkLinks)
+        .set({ coolapkCommentsAuto: input.enabled })
+        .where(
+          and(
+            eq(bookmarkLinks.id, input.bookmarkId),
+            eq(bookmarkLinks.url, link.url),
+          ),
+        );
+    }),
+  refreshCoolapkComments: bookmarksProcedure
+    .input(z.object({ bookmarkId: z.string() }))
+    .use(ensureBookmarkOwnership)
+    .mutation(async ({ ctx, input }) => {
+      const link = await ctx.db.query.bookmarkLinks.findFirst({
+        where: eq(bookmarkLinks.id, input.bookmarkId),
+        columns: { url: true },
+      });
+      return {
+        refreshed:
+          !!link &&
+          (await refreshCoolapkComments(
+            ctx.db,
+            input.bookmarkId,
+            link.url,
+            "manual",
+          )),
+      };
+    }),
   createBookmark: bookmarksProcedure
     .use(
       createRateLimitMiddleware({

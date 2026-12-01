@@ -55,6 +55,7 @@ import { withWorkerEventLog, withWorkerTracing } from "workerTracing";
 import { getBookmarkDetails, updateAsset } from "workerUtils";
 
 import type { AssetMetadata, ZCrawlLinkRequest } from "@karakeep/shared-server";
+import { refreshCoolapkComments } from "@karakeep/shared-server";
 import type { ZReaderViewReason } from "@karakeep/shared/types/bookmarks";
 import { db } from "@karakeep/db";
 import {
@@ -508,6 +509,11 @@ async function runCrawler(
       logger.info(
         `[Crawler][${jobId}] Persisted provider "${linkResolverProvider.id}" result in ${Date.now() - persistStartedAt}ms`,
       );
+      if (linkResolverProvider.id === "coolapk") {
+        await refreshCoolapkComments(db, bookmarkId, url, "initial").catch(() =>
+          log.warn("Unable to save the initial Coolapk comments snapshot"),
+        );
+      }
       const postCrawlStartedAt = Date.now();
       await enqueuePostCrawlJobs(ctx, job, {
         skipVideoDownload: resolved.content.skipVideoDownload === true,

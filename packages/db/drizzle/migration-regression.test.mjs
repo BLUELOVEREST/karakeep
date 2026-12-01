@@ -43,7 +43,7 @@ function migrate(db, migrations = entries) {
 
 test("deployed migration timestamps stay fixed and auth follows them", () => {
   assert.deepEqual(
-    entries.slice(94).map(({ idx, when, tag }) => ({ idx, when, tag })),
+    entries.slice(94, 97).map(({ idx, when, tag }) => ({ idx, when, tag })),
     [
       { idx: 94, when: 1785820790252, tag: "0094_great_thunderball" },
       { idx: 95, when: 1786341838287, tag: "0095_absurd_ravenous" },
@@ -78,7 +78,10 @@ for (const existing of [false, true]) {
           const history = db
             .prepare("SELECT * FROM __drizzle_migrations ORDER BY id")
             .all();
-          assert.deepEqual(migrate(db), ["0096_migrate_to_better_auth"]);
+          assert.deepEqual(
+            migrate(db),
+            entries.slice(96).map((entry) => entry.tag),
+          );
           assert.deepEqual(
             db
               .prepare(
@@ -119,7 +122,7 @@ for (const existing of [false, true]) {
             "private-secret",
           );
         } else {
-          assert.equal(migrate(db).length, 97);
+          assert.equal(migrate(db).length, entries.length);
         }
         assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
         assert.equal(
@@ -133,3 +136,25 @@ for (const existing of [false, true]) {
     },
   );
 }
+
+test("comment migration keeps existing bookmarks and defaults to no polling", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, entries.slice(0, 100));
+    db.exec(`
+      INSERT INTO user (id, name, email) VALUES ('u1', 'User', 'user@example.com');
+      INSERT INTO bookmarks (id, createdAt, userId) VALUES ('b1', 1700000000, 'u1');
+      INSERT INTO bookmarkLinks (id, url, title) VALUES ('b1', 'https://www.coolapk.com/feed/42', 'Saved post');
+    `);
+    assert.deepEqual(migrate(db), ["0100_coolapk_comments"]);
+    const link = db
+      .prepare("SELECT * FROM bookmarkLinks WHERE id = 'b1'")
+      .get();
+    assert.equal(link.title, "Saved post");
+    assert.equal(link.coolapkCommentsAuto, 0);
+    assert.equal(link.coolapkComments, null);
+  } finally {
+    db.close();
+  }
+});

@@ -1128,6 +1128,16 @@
     "hybrid_placeholder": "Search by words or meaning…",
     "semantic_placeholder": "Describe what you remember…"
   },
+  "coolapk_comments": {
+    "title": "Coolapk comments",
+    "auto": "Auto-refresh every 6 hours",
+    "loading": "Loading saved comments…",
+    "failed": "Could not refresh comments. Previously saved comments are unchanged.",
+    "partial": "Only part of the comment thread was available.",
+    "updated": "Last saved: {{date}}",
+    "empty": "No comments saved yet.",
+    "not_refreshed": "Comments could not be refreshed yet."
+  },
   "preview": {
     "view_original": "View Original",
     "cached_content": "Cached Content",
