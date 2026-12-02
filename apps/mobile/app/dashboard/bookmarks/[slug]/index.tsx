@@ -15,6 +15,7 @@ import { ReaderChromeContext } from "@/components/bookmarks/BookmarkLinkPreview"
 import BookmarkLinkView from "@/components/bookmarks/BookmarkLinkView";
 import BookmarkTextView from "@/components/bookmarks/BookmarkTextView";
 import BottomActions from "@/components/bookmarks/BottomActions";
+import VideoSummaryAction from "@/components/bookmarks/VideoSummaryAction";
 import QueryPageState from "@/components/QueryPageState";
 import { useTranslation } from "@/lib/i18n/hooks";
 import { shouldUseGlassPill } from "@/lib/ios";
@@ -188,6 +189,14 @@ export default function BookmarkView() {
               }),
         }}
       />
+      {!isOffline &&
+        displayedBookmark.content.type === BookmarkTypes.LINK &&
+        displayedBookmark.content.videoAssetId && (
+          <VideoSummaryAction
+            key={displayedBookmark.id}
+            bookmarkId={displayedBookmark.id}
+          />
+        )}
       <ReaderChromeContext.Provider value={setIsChromeHidden}>
         {comp}
       </ReaderChromeContext.Provider>

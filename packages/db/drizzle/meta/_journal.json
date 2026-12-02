@@ -715,6 +715,13 @@
       "when": 1796105590505,
       "tag": "0101_upstream_v0350_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "6",
+      "when": 1796193021869,
+      "tag": "0102_video_summary",
+      "breakpoints": true
     }
   ]
 }

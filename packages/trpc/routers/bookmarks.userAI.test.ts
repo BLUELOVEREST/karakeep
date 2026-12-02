@@ -1,15 +1,22 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { getInMemoryDB } from "@karakeep/db/drizzle";
-import { users } from "@karakeep/db/schema";
+import { assets, AssetTypes, users, videoSummaries } from "@karakeep/db/schema";
 import { BookmarkTypes } from "@karakeep/shared/types/bookmarks";
 import { createCallerFactory } from "../index";
 import { bookmarksAppRouter } from "./bookmarks";
 import { UserAIError } from "@karakeep/shared-server";
 
-const m = vi.hoisted(() => ({ client: vi.fn(), global: vi.fn() }));
+const m = vi.hoisted(() => ({
+  client: vi.fn(),
+  global: vi.fn(),
+  videoAI: vi.fn(),
+  enqueueVideo: vi.fn(),
+}));
 vi.mock("@karakeep/shared-server", async (original) => ({
   ...(await original<typeof import("@karakeep/shared-server")>()),
   getUserAIClient: m.client,
+  getVideoSummaryAI: m.videoAI,
+  VideoSummaryQueue: { enqueue: m.enqueueVideo },
   UserAIError: class extends Error {
     constructor(code: string) {
       super(`${code}: Configure your personal AI connection first.`);
@@ -29,6 +36,68 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.client.mockResolvedValue(null);
   m.global.mockReturnValue(null);
+  m.videoAI.mockReturnValue({ client: {}, tokenPlanKey: null });
+  m.enqueueVideo.mockResolvedValue("job");
+});
+
+it("queues one video summary for the owner's archived video and preserves the last result", async () => {
+  const { apiCallers, db } = await buildTestContext(true);
+  const [owner, other] = apiCallers.map(({ bookmarks }) => bookmarks);
+  const bookmark = await owner.createBookmark({
+    type: BookmarkTypes.LINK,
+    url: "https://example.com/video",
+  });
+  const input = { bookmarkId: bookmark.id, prompt: "Find the recommendations" };
+  await expect(other.summarizeVideo(input)).rejects.toThrow();
+  await expect(other.videoSummary(input)).rejects.toThrow();
+  await expect(owner.summarizeVideo(input)).rejects.toThrow(
+    /Archive the video/,
+  );
+  expect(m.enqueueVideo).not.toHaveBeenCalled();
+  const actor = (await db.query.bookmarks.findFirst())!;
+  db.insert(assets)
+    .values({
+      id: "local-video",
+      assetType: AssetTypes.LINK_VIDEO,
+      bookmarkId: bookmark.id,
+      userId: actor.userId,
+    })
+    .run();
+  const result = {
+    summary: "Old result",
+    prompt: "",
+    frameCount: 3,
+    audioSeconds: null,
+    durationSeconds: 15,
+  };
+  db.insert(videoSummaries)
+    .values({
+      bookmarkId: bookmark.id,
+      runId: "previous",
+      status: "success",
+      updatedAt: new Date(),
+      result,
+    })
+    .run();
+  await expect(owner.summarizeVideo(input)).resolves.toEqual({
+    status: "pending",
+  });
+  await expect(owner.summarizeVideo(input)).resolves.toEqual({
+    status: "pending",
+  });
+  expect(m.enqueueVideo).toHaveBeenCalledTimes(1);
+  expect(m.enqueueVideo).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ...input,
+      userId: actor.userId,
+      assetId: "local-video",
+    }),
+    expect.anything(),
+  );
+  expect(await owner.videoSummary(input)).toMatchObject({
+    status: "pending",
+    result,
+  });
 });
 async function buildTestContext(_seed: boolean) {
   const db = getInMemoryDB(true);

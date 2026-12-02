@@ -1,4 +1,26 @@
 {
+  "video_summary": {
+    "title": "AI 影片摘要",
+    "start": "摘要影片",
+    "regenerate": "重新摘要",
+    "prompt": "摘要要求（選填）",
+    "edit_prompt": "修改提示詞",
+    "view_full": "查看完整摘要",
+    "ready": "摘要已產生",
+    "copy": "複製摘要",
+    "copied": "已複製摘要",
+    "copy_failed": "無法自動複製，請選取摘要文字後複製。",
+    "disclosure": "會將影片片段或擷取的畫面傳送給你設定的 AI 服務。支援語音辨識時也會傳送音軌。",
+    "partial": "部分完成",
+    "full_timeline": "已涵蓋全片（{{ranges}}）",
+    "missing_video": "未分析畫面：{{ranges}}",
+    "missing_audio": "未轉錄音軌：{{ranges}}",
+    "sampled_video": "使用抽幀分析的時段：{{ranges}}",
+    "no_audio_track": "原影片沒有音軌",
+    "pending": "正在產生影片摘要。",
+    "frames_only": "已分析 {{frames}} 幀，未分析音軌",
+    "frames_and_audio": "已分析 {{frames}} 幀，並轉錄前 {{seconds}} 秒的音軌"
+  },
   "common": {
     "url": "網址",
     "name": "名稱",

@@ -1,5 +1,6 @@
 import { experimental_trpcMiddleware, TRPCError } from "@trpc/server";
-import { and, eq, gt, inArray, isNotNull, like, lt, or } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, eq, gt, inArray, isNotNull, like, lt, ne, or } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -14,6 +15,7 @@ import {
   tagsOnBookmarks,
   userReadingProgress,
   users,
+  videoSummaries,
 } from "@karakeep/db/schema";
 import {
   addLogFields,
@@ -21,16 +23,19 @@ import {
   buildCrawlIdempotencyKey,
   EmbeddingsQueue,
   getUserAIClient,
+  getVideoSummaryAI,
   LinkCrawlerQueue,
   logEvent,
   LowPriorityCrawlerQueue,
   OpenAIQueue,
   QueuePriority,
   refreshCoolapkComments,
+  sanitizeUserAIError,
   QuotaService,
   SUPPORTED_BOOKMARK_ASSET_TYPES,
   triggerSearchReindex,
   UserAIError,
+  VideoSummaryQueue,
   VideoWorkerQueue,
 } from "@karakeep/shared-server";
 import serverConfig from "@karakeep/shared/config";
@@ -64,6 +69,11 @@ import {
   zUpdateBookmarksRequestSchema,
 } from "@karakeep/shared/types/bookmarks";
 import type { ZBookmarkTags } from "@karakeep/shared/types/tags";
+import {
+  VIDEO_SUMMARY_MAX_BYTES,
+  VIDEO_SUMMARY_RECOVERY_MS,
+  zVideoSummaryPrompt,
+} from "@karakeep/shared/types/videoSummary";
 import { isCoolapkFeedUrl } from "@karakeep/shared/types/coolapkComments";
 import { ANCHOR_TEXT_MAX_LENGTH } from "@karakeep/shared/utils/reading-progress-dom";
 import { normalizeTagName } from "@karakeep/shared/utils/tag";
@@ -243,6 +253,131 @@ async function shouldUseLowPriorityQueues(
 }
 
 export const bookmarksAppRouter = router({
+  videoSummary: bookmarksProcedure
+    .input(z.object({ bookmarkId: z.string() }))
+    .use(ensureBookmarkOwnership)
+    .query(({ ctx, input }) => {
+      const row = ctx.db
+        .select({
+          status: videoSummaries.status,
+          result: videoSummaries.result,
+          error: videoSummaries.error,
+          updatedAt: videoSummaries.updatedAt,
+        })
+        .from(videoSummaries)
+        .where(eq(videoSummaries.bookmarkId, input.bookmarkId))
+        .get();
+      if (
+        row?.status === "pending" &&
+        Date.now() - row.updatedAt.getTime() > VIDEO_SUMMARY_RECOVERY_MS
+      ) {
+        return {
+          ...row,
+          status: "failure" as const,
+          error: "The video summary task expired. Try again.",
+        };
+      }
+      return row ?? null;
+    }),
+  summarizeVideo: bookmarksProcedure
+    .use(
+      createRateLimitMiddleware({
+        name: "bookmarks.summarizeVideo",
+        windowMs: 60 * 60 * 1000,
+        maxRequests: 10,
+      }),
+    )
+    .input(
+      z.object({
+        bookmarkId: z.string(),
+        prompt: zVideoSummaryPrompt.default(""),
+      }),
+    )
+    .use(ensureBookmarkOwnership)
+    .mutation(async ({ ctx, input }) => {
+      const { bookmarkId, prompt } = input;
+      const userId = ctx.user.id;
+      const asset = ctx.db
+        .select({ id: assets.id, size: assets.size })
+        .from(assets)
+        .where(
+          and(
+            eq(assets.bookmarkId, bookmarkId),
+            eq(assets.userId, userId),
+            eq(assets.assetType, AssetTypes.LINK_VIDEO),
+          ),
+        )
+        .orderBy(assets.id)
+        .get();
+      if (!asset)
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Archive the video before summarizing it.",
+        });
+      if (asset.size > VIDEO_SUMMARY_MAX_BYTES)
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "The video exceeds the 512 MiB limit.",
+        });
+      try {
+        if (!getVideoSummaryAI(ctx.db, userId))
+          throw new UserAIError("UNCONFIGURED");
+      } catch (error) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: sanitizeUserAIError(error).message,
+        });
+      }
+
+      const runId = randomUUID();
+      const updatedAt = new Date();
+      const pending = {
+        runId,
+        status: "pending" as const,
+        updatedAt,
+        error: null,
+      };
+      const inserted = ctx.db
+        .insert(videoSummaries)
+        .values({ bookmarkId, ...pending })
+        .onConflictDoUpdate({
+          target: videoSummaries.bookmarkId,
+          set: pending,
+          setWhere: or(
+            ne(videoSummaries.status, "pending"),
+            lt(
+              videoSummaries.updatedAt,
+              new Date(updatedAt.getTime() - VIDEO_SUMMARY_RECOVERY_MS),
+            ),
+          ),
+        })
+        .returning({ runId: videoSummaries.runId })
+        .get();
+      if (!inserted) return { status: "pending" as const };
+      try {
+        await VideoSummaryQueue.enqueue(
+          { bookmarkId, userId, assetId: asset.id, runId, prompt },
+          {
+            idempotencyKey: runId,
+          },
+        );
+      } catch {
+        const message = "Could not queue the video summary. Try again.";
+        ctx.db
+          .update(videoSummaries)
+          .set({ status: "failure", error: message, updatedAt: new Date() })
+          .where(
+            and(
+              eq(videoSummaries.bookmarkId, bookmarkId),
+              eq(videoSummaries.runId, runId),
+              eq(videoSummaries.status, "pending"),
+            ),
+          )
+          .run();
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message });
+      }
+      return { status: "pending" as const };
+    }),
   coolapkComments: bookmarksProcedure
     .input(z.object({ bookmarkId: z.string() }))
     .use(ensureBookmarkOwnership)

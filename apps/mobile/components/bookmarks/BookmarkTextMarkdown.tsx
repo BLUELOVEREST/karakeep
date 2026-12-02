@@ -5,10 +5,12 @@ export default function BookmarkTextMarkdown({
   text,
   size = "body",
   muted = false,
+  allowImages = true,
 }: {
   text: string;
   size?: "body" | "subhead";
   muted?: boolean;
+  allowImages?: boolean;
 }) {
   const fontSize = size === "body" ? 17 : 15;
   const lineHeight = size === "body" ? 24 : 20;
@@ -20,6 +22,7 @@ export default function BookmarkTextMarkdown({
         const color = styles?.color?.toString();
         return (
           <Markdown
+            rules={allowImages ? undefined : { image: () => null }}
             style={{
               text: { color },
               body: { fontSize, lineHeight },

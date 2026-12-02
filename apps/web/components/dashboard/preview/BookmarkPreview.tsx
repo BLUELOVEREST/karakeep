@@ -49,6 +49,7 @@ import {
 } from "@karakeep/shared/utils/bookmarkUtils";
 
 import SummarizeBookmarkArea from "../bookmarks/SummarizeBookmarkArea";
+import VideoSummaryArea from "../bookmarks/VideoSummaryArea";
 import ActionBar from "./ActionBar";
 import type { PreviewViewState } from "./PreviewDialogContext";
 import type { PreviewNavigation } from "./usePreviewNavigation";
@@ -512,7 +513,13 @@ export default function BookmarkPreview({
       ) : (
         <SavedDate bookmark={bookmark} readOnly={!isOwner} />
       )}
-      <SummarizeBookmarkArea bookmark={bookmark} readOnly={!isOwner} />
+      {isOwner &&
+      bookmark.content.type === BookmarkTypes.LINK &&
+      bookmark.content.videoAssetId ? (
+        <VideoSummaryArea bookmarkId={bookmark.id} />
+      ) : (
+        <SummarizeBookmarkArea bookmark={bookmark} readOnly={!isOwner} />
+      )}
       <Separator />
       <div className="flex flex-col gap-1.5">
         <SidebarSectionHeading>{t("common.tags")}</SidebarSectionHeading>

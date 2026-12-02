@@ -17,6 +17,7 @@ export const zUserAIErrorCode = z.enum([
   "QUOTA_EXCEEDED",
   "UNSUPPORTED_IMAGE",
   "INVALID_RESPONSE",
+  "OUTPUT_TRUNCATED",
   "OUTPUT_FORMAT_UNSUPPORTED",
   "TIMEOUT",
   "CONNECTION_FAILED",
@@ -32,6 +33,7 @@ export const zUserAISettings = z.object({
   baseUrl: z.string().trim().min(1).max(2048),
   textModel: z.string().trim().max(256),
   imageModel: z.string().trim().min(1).max(256).nullable(),
+  videoSummaryModel: z.string().trim().min(1).max(256).nullable().optional(),
   outputSchema: z.enum(["structured", "json", "plain"]),
   useMaxCompletionTokens: z.boolean(),
 });

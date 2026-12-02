@@ -84,6 +84,26 @@ describe("personal AI profiles", () => {
       store.save("alice", { ...draft, revision: 2, apiKey: "" }),
     ).toThrow("KEY_REQUIRED");
   });
+  it("keeps the video model separate from the text and image models", () => {
+    store.save("alice", {
+      ...draft,
+      imageModel: "image-model",
+      videoSummaryModel: "video-model",
+    });
+    expect(store.resolveEnabled("alice")?.settings).toMatchObject({
+      textModel: draft.textModel,
+      imageModel: "image-model",
+      videoSummaryModel: "video-model",
+    });
+    store.save("alice", {
+      ...draft,
+      revision: 1,
+      apiKey: "",
+      textModel: "updated-text-model",
+    });
+    expect(store.get("alice").videoSummaryModel).toBe("video-model");
+    expect(store.get("bob").videoSummaryModel).toBeNull();
+  });
   it("fails closed when encryption configuration is missing or rotated", () => {
     expect(() => new UserAIProfiles(db, "").save("alice", draft)).toThrow(
       "ENCRYPTION_KEY_MISSING",

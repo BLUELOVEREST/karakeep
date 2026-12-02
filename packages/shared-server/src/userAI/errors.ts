@@ -22,6 +22,8 @@ const messages: Record<UserAIErrorCode, string> = {
   UNSUPPORTED_IMAGE:
     "The service explicitly rejected image input for this model.",
   INVALID_RESPONSE: "The model response could not be verified.",
+  OUTPUT_TRUNCATED:
+    "The AI response reached the output limit before it was complete.",
   OUTPUT_FORMAT_UNSUPPORTED: "The selected output format is not supported.",
   TIMEOUT: "The AI request timed out.",
   CONNECTION_FAILED: "Unable to reach the AI service.",
@@ -55,6 +57,7 @@ export function sanitizeUserAIError(error: unknown, depth = 0): UserAIError {
       "TIMEOUT",
       "CONNECTION_FAILED",
       "RESPONSE_TOO_LARGE",
+      "OUTPUT_TRUNCATED",
       "REDIRECT_BLOCKED",
     ].includes(value.code)
   ) {

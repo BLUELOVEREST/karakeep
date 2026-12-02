@@ -51,7 +51,7 @@ function ModelPicker({
   loaded,
   onChange,
 }: {
-  kind: "text" | "vision";
+  kind: "text" | "vision" | "video_summary";
   value: string;
   models: UserAIModel[];
   loaded: boolean;
@@ -108,7 +108,7 @@ function ModelPicker({
                 <CommandEmpty>
                   {t("settings.ai.user_ai.no_models")}
                 </CommandEmpty>
-                {kind === "vision" && value && (
+                {kind !== "text" && value && (
                   <CommandItem
                     onSelect={() => {
                       onChange("");
@@ -167,6 +167,7 @@ function ConnectionForm({ initial }: { initial: UserAIProfile }) {
     baseUrl: value.baseUrl,
     textModel: value.textModel,
     imageModel: value.imageModel,
+    videoSummaryModel: value.videoSummaryModel ?? null,
     outputSchema: value.outputSchema,
     useMaxCompletionTokens: value.useMaxCompletionTokens,
     revision: value.revision,
@@ -418,6 +419,15 @@ function ConnectionForm({ initial }: { initial: UserAIProfile }) {
               loaded={loaded}
               onChange={(imageModel) =>
                 edit({ imageModel: imageModel || null })
+              }
+            />
+            <ModelPicker
+              kind="video_summary"
+              value={draft.videoSummaryModel ?? ""}
+              models={models}
+              loaded={loaded}
+              onChange={(videoSummaryModel) =>
+                edit({ videoSummaryModel: videoSummaryModel || null })
               }
             />
           </div>

@@ -1,0 +1,173 @@
+import { Readable } from "node:stream";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { VideoSummaryWorker } from "./videoSummaryWorker";
+
+const mocks = vi.hoisted(() => ({
+  rows: vi.fn(),
+  update: vi.fn(),
+  runner: vi.fn(),
+  infer: vi.fn(),
+  inferVideo: vi.fn(),
+  inferText: vi.fn(),
+  asr: vi.fn(),
+  getAI: vi.fn(),
+  assetStream: vi.fn(),
+  exec: vi.fn(),
+}));
+
+vi.mock("node:child_process", () => ({
+  execFile: (
+    command: string,
+    args: string[],
+    options: object,
+    callback: (error: Error | null, value: { stdout: Buffer | string }) => void,
+  ) => {
+    queueMicrotask(() =>
+      callback(null, { stdout: mocks.exec(command, args, options) }),
+    );
+  },
+}));
+vi.mock("@karakeep/db", () => ({
+  db: {
+    select: () => ({ from: () => ({ where: () => ({ get: mocks.rows }) }) }),
+    update: () => ({
+      set: (value: unknown) => {
+        mocks.update(value);
+        return { where: () => ({ run: () => undefined }) };
+      },
+    }),
+  },
+}));
+vi.mock("@karakeep/shared/queueing", () => ({
+  getQueueClient: async () => ({ createRunner: mocks.runner }),
+}));
+vi.mock("@karakeep/shared/userAINetwork", () => ({
+  createUserAIFetch: () => mocks.asr,
+}));
+vi.mock("@karakeep/shared-server", () => ({
+  createAssetReadStream: mocks.assetStream,
+  getVideoSummaryAI: mocks.getAI,
+  sanitizeUserAIError: () => new Error("Safe model error"),
+  VideoSummaryQueue: {},
+}));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.rows
+    .mockReturnValueOnce({ runId: "current" })
+    .mockReturnValueOnce({ size: 20 })
+    .mockReturnValueOnce({ interfaceLang: "en" });
+  mocks.getAI.mockReturnValue({
+    client: {
+      inferFromImages: mocks.infer,
+      inferFromVideo: mocks.inferVideo,
+      inferFromText: mocks.inferText,
+    },
+    tokenPlanKey: "sk-sp-test",
+    tryNativeVideo: true,
+  });
+  mocks.assetStream.mockImplementation(() =>
+    Readable.from([Buffer.from("local video")]),
+  );
+  mocks.exec.mockImplementation((command: string, args: string[]) => {
+    if (command === "ffprobe")
+      return JSON.stringify({
+        format: { duration: "65" },
+        streams: [{ codec_type: "audio" }],
+      });
+    const output = args.at(-1)!;
+    if (output.endsWith(".mp4")) writeFileSync(output, "clip");
+    else if (output.endsWith(".jpg"))
+      writeFileSync(output.replace("%03d", "001"), "jpeg");
+    return Buffer.from("only audio");
+  });
+  mocks.infer.mockResolvedValue({ response: "The important content" });
+  mocks.inferVideo.mockResolvedValue({ response: "What happened in the clip" });
+  mocks.inferText.mockResolvedValue({ response: "Combined result" });
+});
+
+async function run() {
+  await VideoSummaryWorker.build();
+  await mocks.runner.mock.calls[0][1].run({
+    data: {
+      bookmarkId: "bookmark",
+      assetId: "archive",
+      userId: "owner",
+      runId: "current",
+      prompt: "Find the main point",
+    },
+    abortSignal: new AbortController().signal,
+  });
+}
+
+it("sends native video for all segments, including the end, and transcribes the complete audio track", async () => {
+  mocks.asr.mockImplementation(async () =>
+    Response.json({
+      output: { text: "This was said out loud" },
+      usage: { duration: 8 },
+    }),
+  );
+  await run();
+  const [url, request] = mocks.asr.mock.calls[0];
+  expect(url).toMatch(
+    /^https:\/\/token-plan\.cn-beijing\.maas\.aliyuncs\.com\//,
+  );
+  expect(JSON.parse(request.body).input.messages[0].content[0]).toEqual({
+    type: "input_audio",
+    input_audio: {
+      data: `data:audio/mpeg;base64,${Buffer.from("only audio").toString("base64")}`,
+    },
+  });
+  expect(mocks.asr).toHaveBeenCalledTimes(3);
+  expect(mocks.inferVideo).toHaveBeenCalledTimes(3);
+  expect(mocks.inferVideo).toHaveBeenCalledWith(
+    expect.stringContaining("This was said out loud"),
+    Buffer.from("clip").toString("base64"),
+    expect.anything(),
+  );
+  expect(mocks.update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      status: "success",
+      result: expect.objectContaining({
+        audioSeconds: 65,
+        frameCount: 0,
+        coverage: [
+          { start: 0, end: 30, visual: "video", audio: "transcribed" },
+          { start: 30, end: 60, visual: "video", audio: "transcribed" },
+          { start: 60, end: 65, visual: "video", audio: "transcribed" },
+        ],
+        prompt: "Find the main point",
+      }),
+    }),
+  );
+});
+
+it("falls back to dense frames across all segments if video is not accepted, and labels missing audio", async () => {
+  mocks.asr.mockResolvedValue(new Response(null, { status: 403 }));
+  mocks.inferVideo.mockResolvedValue(null);
+  await run();
+  expect(mocks.inferVideo).toHaveBeenCalledTimes(1);
+  expect(mocks.infer).toHaveBeenCalledTimes(3);
+  expect(mocks.infer.mock.calls[0][0]).toContain("No audio was transcribed");
+  expect(mocks.update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      status: "success",
+      result: expect.objectContaining({
+        audioSeconds: null,
+        coverage: expect.arrayContaining([
+          { start: 60, end: 65, visual: "samples", audio: "missing" },
+        ]),
+      }),
+    }),
+  );
+});
+
+it("does not request media or an AI client for a superseded job", async () => {
+  mocks.rows.mockReset().mockReturnValue(undefined);
+  await run();
+  expect(mocks.assetStream).not.toHaveBeenCalled();
+  expect(mocks.getAI).not.toHaveBeenCalled();
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+import { writeFileSync } from "node:fs";

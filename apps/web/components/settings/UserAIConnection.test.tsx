@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   cleanup,
   fireEvent,
@@ -71,6 +72,7 @@ vi.mock("@tanstack/react-query", () => ({
 afterEach(cleanup);
 beforeEach(() => {
   vi.stubGlobal("React", React);
+  HTMLElement.prototype.scrollIntoView ??= vi.fn();
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -258,8 +260,7 @@ it("sorts grouped models naturally and retains ordering when searching", async (
   render(<UserAIConnection />);
   fireEvent.click(screen.getByText("settings.ai.user_ai.fetch_models"));
   await waitFor(() => expect(state.models).toHaveBeenCalled());
-  const input = screen.getByLabelText("settings.ai.user_ai.text_model");
-  fireEvent.keyDown(input, { key: "ArrowDown" });
+  fireEvent.click(screen.getByLabelText("settings.ai.user_ai.text_model"));
   await waitFor(() =>
     expect(
       within(screen.getByRole("listbox"))
@@ -267,7 +268,12 @@ it("sorts grouped models naturally and retains ordering when searching", async (
         .map((el) => el.textContent),
     ).toEqual(["a/model-2", "a/model-10", "z/model-2", "gpt-2", "gpt-10"]),
   );
-  fireEvent.change(input, { target: { value: "model" } });
+  fireEvent.change(
+    screen.getByPlaceholderText("settings.ai.user_ai.search_models"),
+    {
+      target: { value: "model" },
+    },
+  );
   expect(
     within(screen.getByRole("listbox"))
       .getAllByRole("option")
@@ -327,6 +333,25 @@ it("does not infer vision capability from a model ID or list", async () => {
   ).toBeNull();
 });
 
+it("saves the video task model without replacing the image or text models", async () => {
+  render(<UserAIConnection />);
+  fireEvent.click(screen.getAllByLabelText("settings.ai.user_ai.manual_id")[2]);
+  fireEvent.change(
+    screen.getByLabelText("settings.ai.user_ai.video_summary_model"),
+    { target: { value: "qwen4-max" } },
+  );
+  fireEvent.click(screen.getByText("actions.save"));
+  await waitFor(() =>
+    expect(state.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        videoSummaryModel: "qwen4-max",
+        textModel: state.profile.textModel,
+        imageModel: state.profile.imageModel,
+      }),
+    ),
+  );
+});
+
 it("uses only personal profile availability, including keyless Ollama", () => {
   const profile = {
     ...state.profile,
@@ -372,6 +397,7 @@ it("preserves read-only summaries without exposing AI or editing actions", () =>
   } as ZBookmark;
   const { rerender } = render(
     <SummarizeBookmarkArea bookmark={bookmark} readOnly />,
+    { wrapper: TooltipProvider },
   );
   expect(screen.queryByText("actions.summarize_with_ai")).toBeNull();
   rerender(
@@ -383,5 +409,5 @@ it("preserves read-only summaries without exposing AI or editing actions", () =>
   expect(screen.getByText("existing-summary")).toBeTruthy();
   fireEvent.click(screen.getByText("existing-summary"));
   expect(screen.getAllByRole("button")).toHaveLength(1);
-  expect(screen.getByLabelText("Collapse")).toBeTruthy();
+  expect(screen.getByLabelText("actions.collapse")).toBeTruthy();
 });

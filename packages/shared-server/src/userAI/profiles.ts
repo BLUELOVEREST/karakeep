@@ -58,6 +58,7 @@ export class UserAIProfiles {
       baseUrl: row?.baseUrl ?? "",
       textModel: row?.textModel ?? "",
       imageModel: row?.imageModel ?? null,
+      videoSummaryModel: row?.videoSummaryModel ?? null,
       outputSchema: row?.outputSchema ?? defaults.outputSchema,
       useMaxCompletionTokens: row?.useMaxCompletionTokens ?? false,
       revision: row?.revision ?? 0,
@@ -75,6 +76,7 @@ export class UserAIProfiles {
         baseUrl: normalizeUserAIBaseUrl(draft.baseUrl),
         textModel: draft.textModel,
         imageModel: draft.imageModel,
+        videoSummaryModel: draft.videoSummaryModel,
         outputSchema: draft.outputSchema,
         useMaxCompletionTokens: draft.useMaxCompletionTokens,
       };

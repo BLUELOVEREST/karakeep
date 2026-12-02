@@ -21,7 +21,8 @@ export function createUserAIInferenceClient(
   settings: UserAISettings,
   apiKey: string | null | undefined,
   allowedPrivateOrigins: string[] = [],
-): InferenceClient {
+  timeoutSec = 30,
+) {
   try {
     const parsed = zUserAISettings.safeParse(settings);
     if (!parsed.success) throw new UserAIError("UNCONFIGURED");
@@ -34,12 +35,12 @@ export function createUserAIInferenceClient(
     const baseUrl = normalizeUserAIBaseUrl(config.baseUrl);
     const restrictedFetch = createUserAIFetch(baseUrl, {
       allowedPrivateOrigins: [...allowedPrivateOrigins],
-      timeoutMs: 30_000,
+      timeoutMs: timeoutSec * 1000,
       maxResponseBytes: 8 * 1024 * 1024,
     });
 
     // Per-call clients keep Ollama's abort-all API isolated from other calls.
-    const buildClient = (abortSignal?: AbortSignal): InferenceClient => {
+    const buildClient = (abortSignal?: AbortSignal) => {
       const fetch: typeof globalThis.fetch = (input, init) => {
         const headers = new Headers(
           init?.headers ??
@@ -71,7 +72,7 @@ export function createUserAIInferenceClient(
           ...common,
           apiKey: key!,
           baseURL: baseUrl,
-          timeoutSec: 30,
+          timeoutSec,
           maxRetries: 0,
           useMaxCompletionTokens: config.useMaxCompletionTokens,
         });
@@ -89,7 +90,9 @@ export function createUserAIInferenceClient(
 
     const run = async (
       opts: Partial<InferenceOptions>,
-      operation: (client: InferenceClient) => Promise<InferenceResponse>,
+      operation: (
+        client: ReturnType<typeof buildClient>,
+      ) => Promise<InferenceResponse>,
     ): Promise<InferenceResponse> => {
       try {
         const result = await operation(buildClient(opts.abortSignal));
@@ -111,7 +114,14 @@ export function createUserAIInferenceClient(
       }
     };
 
-    return {
+    const client: InferenceClient & {
+      inferFromImages: OpenAIInferenceClient["inferFromImages"];
+      inferFromVideo: (
+        prompt: string,
+        encodedMp4: string,
+        abortSignal?: AbortSignal,
+      ) => Promise<InferenceResponse | null>;
+    } = {
       inferFromText: (prompt, opts) =>
         run(opts, (client) => client.inferFromText(prompt, opts)),
       inferFromImage: async (prompt, contentType, image, opts) => {
@@ -120,10 +130,35 @@ export function createUserAIInferenceClient(
           client.inferFromImage(prompt, contentType, image, opts),
         );
       },
+      inferFromImages: async (prompt, images, opts) => {
+        if (!config.imageModel) throw new UserAIError("UNCONFIGURED");
+        return run(opts, (client) =>
+          client.inferFromImages(prompt, images, opts),
+        );
+      },
+      inferFromVideo: async (prompt, encodedMp4, abortSignal) => {
+        if (!config.imageModel) throw new UserAIError("UNCONFIGURED");
+        const client = buildClient(abortSignal);
+        if (!(client instanceof OpenAIInferenceClient)) return null;
+        try {
+          return await client.inferFromVideo(prompt, encodedMp4, abortSignal);
+        } catch (error) {
+          const status = (error as { status?: number } | null)?.status;
+          if (
+            status === 400 ||
+            status === 413 ||
+            status === 415 ||
+            status === 422
+          )
+            return null;
+          throw sanitizeUserAIError(error);
+        }
+      },
       generateEmbeddingFromText: async () => {
         throw new UserAIError("MODEL_UNAVAILABLE");
       },
     };
+    return client;
   } catch (error) {
     throw sanitizeUserAIError(error);
   }

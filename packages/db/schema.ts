@@ -135,6 +135,7 @@ export const userAIConfigs = sqliteTable("userAIConfig", {
   baseUrl: text("baseUrl").notNull(),
   textModel: text("textModel").notNull(),
   imageModel: text("imageModel"),
+  videoSummaryModel: text("videoSummaryModel"),
   outputSchema: text("outputSchema", {
     enum: ["structured", "json", "plain"],
   }).notNull(),
@@ -144,6 +145,24 @@ export const userAIConfigs = sqliteTable("userAIConfig", {
   encryptedApiKey: text("encryptedApiKey"),
   revision: integer("revision").notNull().default(1),
   updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull(),
+});
+
+export const videoSummaries = sqliteTable("videoSummary", {
+  bookmarkId: text("bookmarkId")
+    .primaryKey()
+    .references(() => bookmarks.id, { onDelete: "cascade" }),
+  runId: text("runId").notNull(),
+  status: text("status", { enum: ["pending", "success", "failure"] }).notNull(),
+  updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull(),
+  error: text("error"),
+  result: text("result", { mode: "json" }).$type<{
+    summary: string;
+    prompt: string;
+    frameCount: number;
+    audioSeconds: number | null;
+    durationSeconds: number;
+    coverage?: import("@karakeep/shared/types/videoSummary").VideoSummarySegmentCoverage[];
+  }>(),
 });
 
 export const resolverRuntimeConfigs = sqliteTable(

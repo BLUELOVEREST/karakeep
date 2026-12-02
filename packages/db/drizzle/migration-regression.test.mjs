@@ -9,6 +9,40 @@ const { entries } = JSON.parse(
   readFileSync(new URL("meta/_journal.json", folder), "utf8"),
 );
 
+test("video summaries migrate without changing existing AI models and delete with the bookmark", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    migrate(db, entries.slice(0, 102));
+    db.exec(`
+      INSERT INTO user (id, name, email) VALUES ('u-video', 'Video', 'video@example.com');
+      INSERT INTO bookmarks (id, userId, type, createdAt) VALUES ('b-video', 'u-video', 'link', 0);
+      INSERT INTO userAIConfig (userId, provider, baseUrl, textModel, imageModel, outputSchema, updatedAt)
+      VALUES ('u-video', 'openai', 'https://example.com', 'text', 'image', 'plain', 0);
+    `);
+    assert.deepEqual(migrate(db), ["0102_video_summary"]);
+    const profile = db
+      .prepare(
+        "SELECT textModel, imageModel, videoSummaryModel FROM userAIConfig",
+      )
+      .get();
+    assert.deepEqual(
+      { ...profile },
+      { textModel: "text", imageModel: "image", videoSummaryModel: null },
+    );
+    db.exec(`
+      INSERT INTO videoSummary (bookmarkId, runId, status, updatedAt) VALUES ('b-video', 'test-run', 'pending', 1);
+      DELETE FROM bookmarks WHERE id = 'b-video';
+    `);
+    assert.equal(
+      db.prepare("SELECT count(*) AS count FROM videoSummary").get().count,
+      0,
+    );
+  } finally {
+    db.close();
+  }
+});
+
 // Mirrors Drizzle's timestamp cutoff and statement boundaries, without any
 // application dependencies or access to configured database paths.
 function migrate(db, migrations = entries) {

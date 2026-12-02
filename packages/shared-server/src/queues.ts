@@ -275,6 +275,17 @@ export async function triggerSearchReindex(
   );
 }
 
+export const VideoSummaryQueue = createDeferredQueue<{
+  bookmarkId: string;
+  userId: string;
+  assetId: string;
+  runId: string;
+  prompt: string;
+}>("video_summary_queue", {
+  defaultJobArgs: { numRetries: 0 },
+  keepFailedJobs: false,
+});
+
 export const zvideoRequestSchema = z.object({
   captureAttemptId: z.string().optional(),
   bookmarkId: z.string(),

@@ -15,6 +15,13 @@ const tagSchema = z.object({ tags: z.array(z.string()) });
 vi.mock("openai", () => {
   const OpenAIMock = vi.fn().mockImplementation(function () {
     return {
+      post: vi.fn(
+        async (path: string, options: { body: Record<string, unknown> }) => {
+          expect(path).toBe("/chat/completions");
+          capturedBodies.push(options.body);
+          return nextResponse;
+        },
+      ),
       chat: {
         completions: {
           create: vi.fn(async (body: Record<string, unknown>) => {
@@ -95,6 +102,58 @@ describe("OpenAIInferenceClient response_format", () => {
     expect(capturedBodies[0].response_format).toBeUndefined();
   });
 
+  it("sends ordered video frames in one vision request", async () => {
+    const client = new OpenAIInferenceClient(makeConfig("plain"));
+    await client.inferFromImages(
+      "Summarize",
+      [
+        { contentType: "image/jpeg", image: "FIRST" },
+        { contentType: "image/jpeg", image: "SECOND" },
+      ],
+      { schema: null },
+    );
+    expect(capturedBodies).toHaveLength(1);
+    expect(capturedBodies[0]).toMatchObject({
+      model: "test-image-model",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Summarize" },
+            {
+              type: "image_url",
+              image_url: { url: "data:image/jpeg;base64,FIRST" },
+            },
+            {
+              type: "image_url",
+              image_url: { url: "data:image/jpeg;base64,SECOND" },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("sends a local MP4 as a provider-native video input", async () => {
+    const client = new OpenAIInferenceClient(makeConfig("plain"));
+    await client.inferFromVideo("Analyze the clip", "MP4");
+    expect(capturedBodies[0]).toMatchObject({
+      model: "test-image-model",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Analyze the clip" },
+            {
+              type: "video_url",
+              video_url: { url: "data:video/mp4;base64,MP4", fps: 2 },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
   it("keeps structured response_format for schema-backed text inference in structured mode", async () => {
     const client = new OpenAIInferenceClient(makeConfig("structured"));
 
@@ -162,6 +221,27 @@ describe("OpenAIInferenceClient response handling", () => {
     await expect(
       client.inferFromImage("ocr", "image/png", "BASE64", { schema: null }),
     ).rejects.toThrow(/INFERENCE_MAX_OUTPUT_TOKENS/);
+  });
+
+  it("rejects a nonempty summary terminated by the output token limit", async () => {
+    nextResponse = completionWith(
+      { content: "## Spoken notes\n\n**0–30s (" },
+      "length",
+    );
+    const client = new OpenAIInferenceClient(makeConfig("plain"));
+    await expect(
+      client.inferFromText("summarize", { schema: null }),
+    ).rejects.toThrow(/output token limit/i);
+  });
+
+  it("uses a task-specific output budget without changing subsequent requests", async () => {
+    const client = new OpenAIInferenceClient(makeConfig("plain"));
+    const result = await client.inferFromText("video synthesis", {
+      maxOutputTokens: 8192,
+    });
+    await client.inferFromText("ordinary summary", {});
+    expect(capturedBodies.map((body) => body.max_tokens)).toEqual([8192, 1024]);
+    expect(result.finishReason).toBe("stop");
   });
 
   it("surfaces refusals", async () => {

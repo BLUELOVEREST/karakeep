@@ -10,6 +10,18 @@ import logger from "./logger";
 export interface InferenceResponse {
   response: string;
   totalTokens: number | undefined;
+  finishReason?: string;
+}
+
+export class InferenceOutputTruncatedError extends Error {
+  readonly code = "OUTPUT_TRUNCATED";
+
+  constructor() {
+    super(
+      "The model hit the output token limit (INFERENCE_MAX_OUTPUT_TOKENS) before finishing the response.",
+    );
+    this.name = "InferenceOutputTruncatedError";
+  }
 }
 
 export class InvalidInferenceResponseError extends Error {
@@ -131,6 +143,7 @@ export interface InferenceOptions {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   schema: z.ZodSchema<any> | null;
   abortSignal?: AbortSignal;
+  maxOutputTokens?: number;
 }
 
 const defaultInferenceOptions: InferenceOptions = {
@@ -306,17 +319,15 @@ function extractOpenAIMessageContent(
   if (!choice) {
     throw new Error(`Got no choices in the response from OpenAI`);
   }
+  if (choice.finish_reason === "length") {
+    throw new InferenceOutputTruncatedError();
+  }
   const content = choice.message.content;
   if (content) {
     return content;
   }
   if (choice.message.refusal) {
     throw new Error(`OpenAI refused the request: ${choice.message.refusal}`);
-  }
-  if (choice.finish_reason === "length") {
-    throw new Error(
-      `Got no message content from OpenAI: the model hit the output token limit (INFERENCE_MAX_OUTPUT_TOKENS) before producing an answer. If you're using a reasoning model, consider increasing INFERENCE_MAX_OUTPUT_TOKENS.`,
-    );
   }
   if (opts.allowEmpty && choice.finish_reason === "stop") {
     return "";
@@ -361,6 +372,8 @@ export class OpenAIInferenceClient implements InferenceClient {
       ...defaultInferenceOptions,
       ..._opts,
     };
+    const maxOutputTokens =
+      optsWithDefaults.maxOutputTokens ?? this.config.maxOutputTokens;
     const chatCompletion = await this.openAI.chat.completions.create(
       {
         messages: [{ role: "user", content: prompt }],
@@ -369,8 +382,8 @@ export class OpenAIInferenceClient implements InferenceClient {
           ? { service_tier: this.config.serviceTier }
           : {}),
         ...(this.config.useMaxCompletionTokens
-          ? { max_completion_tokens: this.config.maxOutputTokens }
-          : { max_tokens: this.config.maxOutputTokens }),
+          ? { max_completion_tokens: maxOutputTokens }
+          : { max_tokens: maxOutputTokens }),
         response_format: mapOpenAIResponseFormat(
           optsWithDefaults.schema,
           this.config.outputSchema,
@@ -385,13 +398,25 @@ export class OpenAIInferenceClient implements InferenceClient {
     const response = extractOpenAIMessageContent(chatCompletion, {
       allowEmpty: false,
     });
-    return { response, totalTokens: chatCompletion.usage?.total_tokens };
+    return {
+      response,
+      totalTokens: chatCompletion.usage?.total_tokens,
+      finishReason: chatCompletion.choices[0]?.finish_reason,
+    };
   }
 
   async inferFromImage(
     prompt: string,
     contentType: string,
     image: string,
+    _opts: Partial<InferenceOptions>,
+  ): Promise<InferenceResponse> {
+    return this.inferFromImages(prompt, [{ contentType, image }], _opts);
+  }
+
+  async inferFromImages(
+    prompt: string,
+    images: { contentType: string; image: string }[],
     _opts: Partial<InferenceOptions>,
   ): Promise<InferenceResponse> {
     const optsWithDefaults: InferenceOptions = {
@@ -416,13 +441,14 @@ export class OpenAIInferenceClient implements InferenceClient {
             role: "user",
             content: [
               { type: "text", text: prompt },
-              {
-                type: "image_url",
+              ...images.map(({ contentType, image }) => ({
+                type: "image_url" as const,
                 image_url: {
                   url: `data:${contentType};base64,${image}`,
-                  detail: "low",
+                  detail:
+                    images.length === 1 ? ("low" as const) : ("auto" as const),
                 },
-              },
+              })),
             ],
           },
         ],
@@ -439,6 +465,45 @@ export class OpenAIInferenceClient implements InferenceClient {
       allowEmpty: optsWithDefaults.schema === null,
     });
     return { response, totalTokens: chatCompletion.usage?.total_tokens };
+  }
+
+  async inferFromVideo(
+    prompt: string,
+    encodedMp4: string,
+    signal?: AbortSignal,
+  ): Promise<InferenceResponse> {
+    // video_url is a provider extension, not an OpenAI SDK content-part type.
+    const completion = await this.openAI.post<OpenAI.Chat.ChatCompletion>(
+      "/chat/completions",
+      {
+        body: {
+          model: this.config.imageModel,
+          ...(this.config.useMaxCompletionTokens
+            ? { max_completion_tokens: this.config.maxOutputTokens }
+            : { max_tokens: this.config.maxOutputTokens }),
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: prompt },
+                {
+                  type: "video_url",
+                  video_url: {
+                    url: `data:video/mp4;base64,${encodedMp4}`,
+                    fps: 2,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        signal,
+      },
+    );
+    return {
+      response: extractOpenAIMessageContent(completion, { allowEmpty: false }),
+      totalTokens: completion.usage?.total_tokens,
+    };
   }
 
   async generateEmbeddingFromText(
@@ -504,7 +569,7 @@ export class OllamaInferenceClient implements InferenceClient {
     model: string,
     prompt: string,
     _opts: InferenceOptions,
-    image?: string,
+    images?: string[],
   ) {
     const optsWithDefaults: InferenceOptions = {
       ...defaultInferenceOptions,
@@ -535,7 +600,7 @@ export class OllamaInferenceClient implements InferenceClient {
         num_predict: this.config.maxOutputTokens,
       },
       prompt: prompt,
-      images: image ? [image] : undefined,
+      images,
     };
 
     // The SDK's streaming parser logs and skips malformed JSON lines.
@@ -624,6 +689,14 @@ export class OllamaInferenceClient implements InferenceClient {
     image: string,
     _opts: Partial<InferenceOptions>,
   ): Promise<InferenceResponse> {
+    return this.inferFromImages(prompt, [{ image }], _opts);
+  }
+
+  async inferFromImages(
+    prompt: string,
+    images: { image: string }[],
+    _opts: Partial<InferenceOptions>,
+  ): Promise<InferenceResponse> {
     const optsWithDefaults: InferenceOptions = {
       ...defaultInferenceOptions,
       ..._opts,
@@ -632,7 +705,7 @@ export class OllamaInferenceClient implements InferenceClient {
       this.config.imageModel,
       prompt,
       optsWithDefaults,
-      image,
+      images.map(({ image }) => image),
     );
   }
 
