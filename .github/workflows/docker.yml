@@ -14,8 +14,6 @@ jobs:
       contents: read
 
     env:
-      APT_MIRROR: http://mirrors.tuna.tsinghua.edu.cn/debian
-      APT_SECURITY_MIRROR: http://mirrors.tuna.tsinghua.edu.cn/debian-security
       NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
 
     steps:
@@ -57,8 +55,6 @@ jobs:
           push: true
           build-args: |
             SERVER_VERSION=${{ steps.meta.outputs.version }}
-            APT_MIRROR=${{ env.APT_MIRROR }}
-            APT_SECURITY_MIRROR=${{ env.APT_SECURITY_MIRROR }}
             NPM_CONFIG_REGISTRY=${{ env.NPM_CONFIG_REGISTRY }}
           tags: |
             ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
