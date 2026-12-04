@@ -1,8 +1,12 @@
 {
   "video_summary": {
     "title": "AI video summary",
-    "start": "Summarize video",
-    "regenerate": "Summarize again",
+    "start": "Generate summary",
+    "regenerate": "Regenerate…",
+    "confirm_regenerate": "Confirm regeneration",
+    "not_generated": "Not yet generated",
+    "customize": "Custom instructions (optional)",
+    "pending_with_result": "Generating a new summary. Showing the previous version.",
     "prompt": "Instructions (optional)",
     "edit_prompt": "Edit prompt",
     "view_full": "View full summary",

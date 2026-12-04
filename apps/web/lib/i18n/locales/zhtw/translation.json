@@ -1,8 +1,12 @@
 {
   "video_summary": {
     "title": "AI 影片摘要",
-    "start": "摘要影片",
-    "regenerate": "重新摘要",
+    "start": "產生摘要",
+    "regenerate": "重新產生…",
+    "confirm_regenerate": "確認重新產生",
+    "not_generated": "尚未產生",
+    "customize": "自訂要求（選填）",
+    "pending_with_result": "正在產生新版，目前顯示上一版。",
     "prompt": "摘要要求（選填）",
     "edit_prompt": "修改提示詞",
     "view_full": "查看完整摘要",

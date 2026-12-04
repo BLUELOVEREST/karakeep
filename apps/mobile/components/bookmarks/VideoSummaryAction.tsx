@@ -1,8 +1,10 @@
 import { useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   TextInput,
   View,
@@ -12,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { useCommonActions, useSharedTranslation } from "@/lib/i18n/hooks";
-import { FileText, Pencil, Sparkles } from "lucide-react-native";
+import { ChevronRight, FileText, Pencil, Sparkles } from "lucide-react-native";
 import BookmarkTextMarkdown from "./BookmarkTextMarkdown";
 
 import { useVideoSummary } from "@karakeep/shared-react/hooks/videoSummary";
@@ -27,7 +29,7 @@ export default function VideoSummaryAction({
   bookmarkId: string;
 }) {
   const { t } = useSharedTranslation();
-  const { close } = useCommonActions();
+  const { close, cancel } = useCommonActions();
   const { query, start } = useVideoSummary(bookmarkId);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -45,10 +47,22 @@ export default function VideoSummaryAction({
       ? t("video_summary.partial")
       : t("video_summary.full_timeline", { ranges: coverage.timeline })
     : t("video_summary.ready");
-  const generate = () => start.mutate({ bookmarkId, prompt });
+  const pendingLabel = result
+    ? t("video_summary.pending_with_result")
+    : t("video_summary.pending");
+  const cancelEditing = () => {
+    setEditing(false);
+    setDraft(undefined);
+  };
+  const generate = () => {
+    if (pending || query.isLoading || (result && !editing)) return;
+    Keyboard.dismiss();
+    start.mutate({ bookmarkId, prompt });
+    cancelEditing();
+  };
   const onClose = () => {
     setOpen(false);
-    setEditing(false);
+    cancelEditing();
     setCopyStatus(undefined);
   };
   const copy = async () => {
@@ -66,60 +80,41 @@ export default function VideoSummaryAction({
 
   return (
     <>
-      <View className="gap-1 border-b border-border bg-background px-4 py-2">
-        <View className="flex-row items-center gap-2">
+      <View className="border-b border-border bg-background">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("video_summary.title")}
+          className="min-h-11 flex-row items-center gap-3 px-4 py-2"
+          onPress={() => setOpen(true)}
+        >
+          <FileText size={19} className="text-foreground" />
           <View className="min-w-0 flex-1">
             <Text variant="subhead" className="font-semibold">
               {t("video_summary.title")}
             </Text>
-            {(pending || result) && (
+            {(!query.isLoading || pending || result) && (
               <Text
                 accessibilityLiveRegion="polite"
                 variant="footnote"
                 color="secondary"
               >
-                {pending ? t("video_summary.pending") : status}
+                {pending
+                  ? pendingLabel
+                  : result
+                    ? status
+                    : !error && t("video_summary.not_generated")}
               </Text>
             )}
           </View>
-          <Button
-            variant={result ? "tonal" : "primary"}
-            size="sm"
-            className="min-h-11"
-            accessibilityRole="button"
-            disabled={!result && (pending || query.isLoading)}
-            onPress={result ? () => setOpen(true) : generate}
-          >
-            <Text>
-              {result ? t("video_summary.view_full") : t("video_summary.start")}
-            </Text>
-          </Button>
-          <Button
-            variant="plain"
-            size="icon"
-            className="min-h-11 min-w-11"
-            accessibilityRole="button"
-            accessibilityLabel={t("video_summary.edit_prompt")}
-            onPress={() => {
-              setEditing(true);
-              setOpen(true);
-            }}
-          >
-            <Pencil size={18} className="text-foreground" />
-          </Button>
-        </View>
+          <ChevronRight size={19} className="text-muted-foreground" />
+        </Pressable>
         {error && (
           <Text
             accessibilityLiveRegion="polite"
             variant="footnote"
-            className="text-destructive"
+            className="px-4 pb-2 text-destructive"
           >
             {error}
-          </Text>
-        )}
-        {!result && !pending && (
-          <Text color="secondary" variant="caption1">
-            {t("video_summary.disclosure")}
           </Text>
         )}
       </View>
@@ -150,6 +145,24 @@ export default function VideoSummaryAction({
                 <Text>{close}</Text>
               </Button>
             </View>
+            {!result && !pending && (
+              <View className="gap-2 px-4 pb-2">
+                <Text color="secondary" variant="footnote">
+                  {t("video_summary.disclosure")}
+                </Text>
+                <Button
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: editing }}
+                  variant="plain"
+                  size="sm"
+                  className="min-h-11 self-start"
+                  onPress={() => (editing ? cancelEditing() : setEditing(true))}
+                >
+                  <Pencil size={16} className="text-foreground" />
+                  <Text>{t("video_summary.customize")}</Text>
+                </Button>
+              </View>
+            )}
             {editing && (
               <View className="gap-2 px-4 pb-2">
                 <Text variant="subhead">{t("video_summary.prompt")}</Text>
@@ -169,7 +182,7 @@ export default function VideoSummaryAction({
               <View className="gap-3 px-4 py-2">
                 {pending && (
                   <Text accessibilityLiveRegion="polite" color="secondary">
-                    {t("video_summary.pending")}
+                    {pendingLabel}
                   </Text>
                 )}
                 {error && (
@@ -245,17 +258,31 @@ export default function VideoSummaryAction({
                     <Text>{t("video_summary.copy")}</Text>
                   </Button>
                 )}
-                <Button
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: editing }}
-                  variant="secondary"
-                  size="sm"
-                  className="min-h-11"
-                  onPress={() => setEditing(!editing)}
-                >
-                  <Pencil size={16} className="text-foreground" />
-                  <Text>{t("video_summary.edit_prompt")}</Text>
-                </Button>
+                {result && !editing && (
+                  <Button
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: editing }}
+                    variant="secondary"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={pending || query.isLoading}
+                    onPress={() => setEditing(true)}
+                  >
+                    <Pencil size={16} className="text-foreground" />
+                    <Text>{t("video_summary.regenerate")}</Text>
+                  </Button>
+                )}
+                {result && editing && (
+                  <Button
+                    accessibilityRole="button"
+                    variant="plain"
+                    size="sm"
+                    className="min-h-11"
+                    onPress={cancelEditing}
+                  >
+                    <Text>{cancel}</Text>
+                  </Button>
+                )}
               </View>
               {copyStatus && (
                 <Text
@@ -268,19 +295,21 @@ export default function VideoSummaryAction({
                     : t("video_summary.copy_failed")}
                 </Text>
               )}
-              <Button
-                accessibilityRole="button"
-                className="min-h-11"
-                disabled={pending || query.isLoading}
-                onPress={generate}
-              >
-                <Sparkles size={16} color="#fff" />
-                <Text>
-                  {result
-                    ? t("video_summary.regenerate")
-                    : t("video_summary.start")}
-                </Text>
-              </Button>
+              {(!result || editing) && (
+                <Button
+                  accessibilityRole="button"
+                  className="min-h-11"
+                  disabled={pending || query.isLoading}
+                  onPress={generate}
+                >
+                  <Sparkles size={16} color="#fff" />
+                  <Text>
+                    {result
+                      ? t("video_summary.confirm_regenerate")
+                      : t("video_summary.start")}
+                  </Text>
+                </Button>
+              )}
             </View>
           </KeyboardAvoidingView>
         </SafeAreaView>

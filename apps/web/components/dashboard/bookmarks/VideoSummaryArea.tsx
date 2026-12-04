@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import SidebarSectionHeading from "@/components/shared/sidebar/SidebarSectionHeading";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +14,14 @@ import {
 import { toast } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { useTranslation } from "@/lib/i18n/client";
-import { Copy, FileText, Pencil, RefreshCw, Sparkles } from "lucide-react";
+import {
+  ChevronRight,
+  Copy,
+  FileText,
+  Pencil,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -32,10 +38,9 @@ export default function VideoSummaryArea({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [editingPrompt, setEditingPrompt] = useState(false);
   const [editingInReader, setEditingInReader] = useState(false);
   const [draft, setDraft] = useState<string>();
-  const sidebarId = useId();
+  const statusId = useId();
   const readerId = useId();
   const body = useRef<HTMLDivElement>(null);
   const { query, start } = useVideoSummary(bookmarkId);
@@ -52,7 +57,18 @@ export default function VideoSummaryArea({
       : t("video_summary.full_timeline", { ranges: coverage.timeline })
     : t("video_summary.ready");
 
-  const generate = () => start.mutate({ bookmarkId, prompt });
+  const pendingLabel = result
+    ? t("video_summary.pending_with_result")
+    : t("video_summary.pending");
+  const cancelEditing = () => {
+    setEditingInReader(false);
+    setDraft(undefined);
+  };
+  const generate = () => {
+    if (pending || query.isLoading || (result && !editingInReader)) return;
+    start.mutate({ bookmarkId, prompt });
+    cancelEditing();
+  };
   const renderEditor = (id: string, visible: boolean) => (
     <div id={id} hidden={!visible} className="space-y-1.5">
       <label htmlFor={`${id}-input`} className="text-sm font-medium">
@@ -105,166 +121,181 @@ export default function VideoSummaryArea({
       open={open}
       onOpenChange={(value) => {
         setOpen(value);
-        if (!value) setEditingInReader(false);
+        if (!value) cancelEditing();
       }}
     >
       <section className="flex min-w-0 flex-col gap-2">
-        <SidebarSectionHeading>
-          {t("video_summary.title")}
-        </SidebarSectionHeading>
-        {result && <p className="text-xs text-muted-foreground">{status}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          {result && (
-            <DialogTrigger asChild>
-              <Button size="sm">
-                <FileText className="size-4" />
-                {t("video_summary.view_full")}
-              </Button>
-            </DialogTrigger>
-          )}
+        <DialogTrigger asChild>
           <Button
-            size="sm"
-            variant={result ? "outline" : "default"}
-            disabled={pending || query.isLoading}
-            onClick={generate}
-          >
-            {result ? (
-              <RefreshCw className="size-4" />
-            ) : (
-              <Sparkles className="size-4" />
-            )}
-            {result ? t("video_summary.regenerate") : t("video_summary.start")}
-          </Button>
-          <Button
-            size="sm"
             variant="outline"
-            aria-expanded={editingPrompt}
-            aria-controls={sidebarId}
-            onClick={() => setEditingPrompt(!editingPrompt)}
+            aria-label={t("video_summary.title")}
+            aria-describedby={statusId}
+            className="h-auto min-h-11 w-full justify-start gap-3 px-3 py-2 text-left"
           >
-            <Pencil className="size-4" />
-            {t("video_summary.edit_prompt")}
+            <FileText className="size-4" />
+            <span className="min-w-0 flex-1 whitespace-normal">
+              <span className="block">{t("video_summary.title")}</span>
+              {(!query.isLoading || pending || result) && (
+                <span
+                  id={statusId}
+                  className="block text-xs font-normal text-muted-foreground"
+                >
+                  {pending
+                    ? pendingLabel
+                    : result
+                      ? status
+                      : !error && t("video_summary.not_generated")}
+                </span>
+              )}
+            </span>
+            <ChevronRight className="size-4 text-muted-foreground" />
           </Button>
-        </div>
-        {!result && (
-          <p className="text-xs text-muted-foreground">
-            {t("video_summary.disclosure")}
-          </p>
-        )}
-        {renderEditor(sidebarId, editingPrompt)}
-        {pending && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {t("video_summary.pending")}
-          </p>
-        )}
+        </DialogTrigger>
         {error && (
           <p role="alert" className="break-words text-sm text-destructive">
             {error}
           </p>
         )}
-        {result && (
-          <DialogContent
-            sheetOnPhone
-            className="sm:max-w-[800px]"
-            aria-describedby={undefined}
-          >
-            <DialogHeader className="text-left">
-              <DialogTitle>{t("video_summary.title")}</DialogTitle>
+        <DialogContent
+          sheetOnPhone
+          className="sm:max-w-[800px]"
+          aria-describedby={undefined}
+        >
+          <DialogHeader className="text-left">
+            <DialogTitle>{t("video_summary.title")}</DialogTitle>
+            {result && (
               <p className="text-sm text-muted-foreground">{status}</p>
-            </DialogHeader>
-            <DialogBody className="space-y-4">
-              {pending && (
-                <p role="status" className="text-sm text-muted-foreground">
-                  {t("video_summary.pending")}
+            )}
+            {pending && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {pendingLabel}
+              </p>
+            )}
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            {!result && !pending && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">
+                  {t("video_summary.disclosure")}
                 </p>
-              )}
-              {error && (
-                <p
-                  role="alert"
-                  className="wrap-anywhere text-sm text-destructive"
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={editingInReader}
+                  aria-controls={readerId}
+                  onClick={() =>
+                    editingInReader ? cancelEditing() : setEditingInReader(true)
+                  }
                 >
-                  {error}
-                </p>
-              )}
-              {coverage ? (
-                <div className="space-y-1 text-sm text-muted-foreground">
-                  {coverage.missingVideo && (
-                    <p>
-                      {t("video_summary.missing_video", {
-                        ranges: coverage.missingVideo,
-                      })}
-                    </p>
-                  )}
-                  {coverage.missingAudio && (
-                    <p>
-                      {t("video_summary.missing_audio", {
-                        ranges: coverage.missingAudio,
-                      })}
-                    </p>
-                  )}
-                  {coverage.sampledVideo && (
-                    <p>
-                      {t("video_summary.sampled_video", {
-                        ranges: coverage.sampledVideo,
-                      })}
-                    </p>
-                  )}
-                  {coverage.noAudioTrack && (
-                    <p>{t("video_summary.no_audio_track")}</p>
-                  )}
-                </div>
-              ) : (
-                <p className="text-muted-foreground">
-                  {result.audioSeconds === null
-                    ? t("video_summary.frames_only", {
-                        frames: result.frameCount,
-                      })
-                    : t("video_summary.frames_and_audio", {
-                        frames: result.frameCount,
-                        seconds: Math.round(result.audioSeconds),
-                      })}
-                </p>
-              )}
-              <div
-                ref={body}
-                className="wrap-anywhere prose mx-auto w-full max-w-[68ch] dark:prose-invert"
-              >
-                <Markdown
-                  remarkPlugins={[remarkGfm]}
-                  skipHtml
-                  disallowedElements={["img"]}
-                >
-                  {result.summary}
-                </Markdown>
+                  <Pencil className="size-4" />
+                  {t("video_summary.customize")}
+                </Button>
               </div>
-            </DialogBody>
-            {renderEditor(readerId, editingInReader)}
-            <DialogFooter className="border-t pt-3">
+            )}
+            {error && (
+              <p
+                role="alert"
+                className="wrap-anywhere text-sm text-destructive"
+              >
+                {error}
+              </p>
+            )}
+            {result && (
+              <>
+                {coverage ? (
+                  <div className="space-y-1 text-sm text-muted-foreground">
+                    {coverage.missingVideo && (
+                      <p>
+                        {t("video_summary.missing_video", {
+                          ranges: coverage.missingVideo,
+                        })}
+                      </p>
+                    )}
+                    {coverage.missingAudio && (
+                      <p>
+                        {t("video_summary.missing_audio", {
+                          ranges: coverage.missingAudio,
+                        })}
+                      </p>
+                    )}
+                    {coverage.sampledVideo && (
+                      <p>
+                        {t("video_summary.sampled_video", {
+                          ranges: coverage.sampledVideo,
+                        })}
+                      </p>
+                    )}
+                    {coverage.noAudioTrack && (
+                      <p>{t("video_summary.no_audio_track")}</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">
+                    {result.audioSeconds === null
+                      ? t("video_summary.frames_only", {
+                          frames: result.frameCount,
+                        })
+                      : t("video_summary.frames_and_audio", {
+                          frames: result.frameCount,
+                          seconds: Math.round(result.audioSeconds),
+                        })}
+                  </p>
+                )}
+                <div
+                  ref={body}
+                  className="wrap-anywhere prose mx-auto w-full max-w-[68ch] dark:prose-invert"
+                >
+                  <Markdown
+                    remarkPlugins={[remarkGfm]}
+                    skipHtml
+                    disallowedElements={["img"]}
+                  >
+                    {result.summary}
+                  </Markdown>
+                </div>
+              </>
+            )}
+          </DialogBody>
+          {renderEditor(readerId, editingInReader)}
+          <DialogFooter className="border-t pt-3">
+            {result && (
               <Button size="sm" variant="outline" onClick={() => void copy()}>
                 <Copy className="size-4" />
                 {t("video_summary.copy")}
               </Button>
+            )}
+            {result && !editingInReader && (
               <Button
                 size="sm"
                 variant="outline"
                 aria-controls={readerId}
                 aria-expanded={editingInReader}
-                onClick={() => setEditingInReader(!editingInReader)}
+                disabled={pending || query.isLoading}
+                onClick={() => setEditingInReader(true)}
               >
-                <Pencil className="size-4" />
-                {t("video_summary.edit_prompt")}
+                <RefreshCw className="size-4" />
+                {t("video_summary.regenerate")}
               </Button>
+            )}
+            {result && editingInReader && (
+              <Button size="sm" variant="outline" onClick={cancelEditing}>
+                {t("actions.cancel")}
+              </Button>
+            )}
+            {(!result || editingInReader) && (
               <Button
                 size="sm"
                 disabled={pending || query.isLoading}
                 onClick={generate}
               >
-                <RefreshCw className="size-4" />
-                {t("video_summary.regenerate")}
+                <Sparkles className="size-4" />
+                {result
+                  ? t("video_summary.confirm_regenerate")
+                  : t("video_summary.start")}
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
+            )}
+          </DialogFooter>
+        </DialogContent>
       </section>
     </Dialog>
   );

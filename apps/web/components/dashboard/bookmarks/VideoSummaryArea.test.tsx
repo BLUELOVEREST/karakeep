@@ -13,6 +13,7 @@ import VideoSummaryArea from "./VideoSummaryArea";
 const state = vi.hoisted(() => ({
   mutate: vi.fn(),
   pending: false,
+  error: undefined as string | undefined,
   result: undefined as
     | {
         summary: string;
@@ -27,7 +28,7 @@ vi.mock("@/lib/i18n/client", () => ({
 }));
 vi.mock("@karakeep/shared-react/hooks/videoSummary", () => ({
   useVideoSummary: () => ({
-    query: { data: { result: state.result } },
+    query: { data: { result: state.result, error: state.error } },
     start: { mutate: state.mutate, isPending: state.pending },
   }),
 }));
@@ -36,6 +37,7 @@ afterEach(() => {
   vi.clearAllMocks();
   state.result = undefined;
   state.pending = false;
+  state.error = undefined;
 });
 
 it("keeps the complete saved result readable while regeneration is pending", () => {
@@ -48,11 +50,12 @@ it("keeps the complete saved result readable while regeneration is pending", () 
     audioSeconds: null,
   };
   render(<VideoSummaryArea bookmarkId="video" />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "video_summary.view_full" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "video_summary.title" }));
   const dialog = within(screen.getByRole("dialog"));
   expect(dialog.getByRole("heading", { name: "Final section" })).toBeTruthy();
+  expect(dialog.getByRole("status").textContent).toBe(
+    "video_summary.pending_with_result",
+  );
   expect(
     (
       dialog.getByRole("button", {
@@ -62,14 +65,36 @@ it("keeps the complete saved result readable while regeneration is pending", () 
   ).toBe(true);
 });
 
-it("starts a summary directly, without opening the prompt editor", () => {
+it("has one entry and only starts the first summary after confirmation", () => {
   vi.stubGlobal("React", React);
   render(<VideoSummaryArea bookmarkId="video" />);
-  fireEvent.click(screen.getByRole("button", { name: "video_summary.start" }));
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "video_summary.title" }));
+  expect(state.mutate).not.toHaveBeenCalled();
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.queryByRole("textbox")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "video_summary.start" }));
   expect(state.mutate).toHaveBeenCalledWith({
     bookmarkId: "video",
     prompt: "",
   });
+});
+
+it("shows a regeneration error without hiding the saved summary", () => {
+  vi.stubGlobal("React", React);
+  state.error = "Generation failed";
+  state.result = {
+    summary: "## Saved summary",
+    prompt: "",
+    frameCount: 0,
+    audioSeconds: null,
+  };
+  render(<VideoSummaryArea bookmarkId="video" />);
+  fireEvent.click(screen.getByRole("button", { name: "video_summary.title" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByRole("alert").textContent).toBe(state.error);
+  expect(dialog.getByRole("heading", { name: "Saved summary" })).toBeTruthy();
+  expect(state.mutate).not.toHaveBeenCalled();
 });
 
 it("renders the saved Markdown and runs again with an edited prompt", () => {
@@ -83,21 +108,34 @@ it("renders the saved Markdown and runs again with an edited prompt", () => {
   };
   render(<VideoSummaryArea bookmarkId="video" />);
   expect(screen.queryByRole("heading", { name: "Overview" })).toBeNull();
-  fireEvent.click(
-    screen.getByRole("button", { name: "video_summary.view_full" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "video_summary.title" }));
   expect(screen.getByRole("dialog")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Overview" })).toBeTruthy();
   expect(screen.getByRole("listitem").textContent).toBe("Key detail");
   expect(screen.queryByRole("img")).toBeNull();
   fireEvent.click(
-    screen.getByRole("button", { name: "video_summary.edit_prompt" }),
+    screen.getByRole("button", { name: "video_summary.regenerate" }),
   );
   const editor = screen.getByRole("textbox", { name: "video_summary.prompt" });
   expect((editor as HTMLTextAreaElement).value).toBe("Previous instructions");
   fireEvent.change(editor, { target: { value: "Focus on the last segment" } });
+  fireEvent.click(screen.getByRole("button", { name: "actions.cancel" }));
+  expect(state.mutate).not.toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Overview" })).toBeTruthy();
   fireEvent.click(
     screen.getByRole("button", { name: "video_summary.regenerate" }),
+  );
+  const nextEditor = screen.getByRole("textbox", {
+    name: "video_summary.prompt",
+  });
+  expect((nextEditor as HTMLTextAreaElement).value).toBe(
+    "Previous instructions",
+  );
+  fireEvent.change(nextEditor, {
+    target: { value: "Focus on the last segment" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "video_summary.confirm_regenerate" }),
   );
   expect(state.mutate).toHaveBeenCalledWith({
     bookmarkId: "video",

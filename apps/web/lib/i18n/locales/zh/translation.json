@@ -1,8 +1,12 @@
 {
   "video_summary": {
-    "title": "AI 视频总结",
-    "start": "总结视频",
-    "regenerate": "重新总结",
+    "title": "AI 视频摘要",
+    "start": "生成摘要",
+    "regenerate": "重新生成…",
+    "confirm_regenerate": "确认重新生成",
+    "not_generated": "未生成",
+    "customize": "自定义要求（选填）",
+    "pending_with_result": "正在生成新版，当前显示上一版。",
     "prompt": "总结要求（选填）",
     "edit_prompt": "修改提示词",
     "view_full": "查看完整摘要",

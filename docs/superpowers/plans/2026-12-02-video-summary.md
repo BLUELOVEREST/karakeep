@@ -27,7 +27,7 @@
 
 ## Summary reader and player backlog
 
-The summary entry is compact and opens the complete result in a separate reading surface. The player is unchanged in this iteration.
+The Web and Android bookmark details expose one summary entry. Opening it never starts a job. A first run requires Generate; regeneration shows the saved prompt and requires confirmation. The previous result stays readable while a new job runs or after a failure. The player is unchanged in this iteration.
 
 - [ ] Export selected video frames.
 - [ ] Add and manage user markers on the playback timeline.
