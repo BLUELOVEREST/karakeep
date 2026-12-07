@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import UploadDropzone from "@/components/dashboard/UploadDropzone";
 import { useNewItemTargetStore } from "@/lib/store/useNewItemTargetStore";
-import { useSortOrderStore } from "@/lib/store/useSortOrderStore";
-import { useBookmarkDisplaySettings } from "@/lib/userLocalSettings/bookmarksLayout";
+import {
+  useBookmarkDisplaySettings,
+  useSortOrder,
+} from "@/lib/userLocalSettings/bookmarksLayout";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 import type {
@@ -22,7 +24,7 @@ export default function UpdatableBookmarksGrid({
   showEditorCard = false,
   showEditorListSelector = false,
 }: {
-  query: Omit<ZGetBookmarksRequest, "sortOrder" | "includeContent">; // Sort order is handled by the store
+  query: Omit<ZGetBookmarksRequest, "sortOrder" | "includeContent">; // Sort order comes from user local settings
   bookmarks: ZGetBookmarksResponse;
   showEditorCard?: boolean;
   showEditorListSelector?: boolean;
@@ -30,11 +32,7 @@ export default function UpdatableBookmarksGrid({
 }) {
   const api = useTRPC();
   const { showNewItemCard } = useBookmarkDisplaySettings();
-  let sortOrder = useSortOrderStore((state) => state.sortOrder);
-  if (sortOrder === "relevance") {
-    // Relevance is not supported in the `getBookmarks` endpoint.
-    sortOrder = "desc";
-  }
+  const sortOrder = useSortOrder();
 
   const finalQuery = useMemo(
     () => ({ ...query, sortOrder, includeContent: false }),
@@ -69,7 +67,13 @@ export default function UpdatableBookmarksGrid({
       ),
     );
 
+  // The server rendered the first page in this order already.
+  const renderedSortOrder = useRef(sortOrder);
   useEffect(() => {
+    if (renderedSortOrder.current === sortOrder) {
+      return;
+    }
+    renderedSortOrder.current = sortOrder;
     refetch();
   }, [sortOrder, refetch]);
 

@@ -36,7 +36,7 @@ import {
   Ellipsis,
   Globe,
   Pencil,
-  RefreshCw,
+  RotateCw,
   ShareIcon,
   Star,
   Tag,
@@ -59,17 +59,25 @@ const MAX_LABELED_TOOLBAR_ITEMS = 6;
 const LARGE_TOOLBAR_MIN_WIDTH = 600;
 // Pill padding plus its horizontal margins.
 const LARGE_TOOLBAR_CHROME_WIDTH = 64;
+const REGULAR_TOOLBAR_CHROME_WIDTH = 56;
+// The full-width bar used without the glass pill.
+const FALLBACK_TOOLBAR_CHROME_WIDTH = 80;
 
 const TOOLBAR_SIZES = {
   regular: {
     iconSize: 21,
     itemWidth: 52,
+    iconOnlyWidth: 44,
+    // Icon, gap and label: icon-only items keep it so the pill doesn't shrink.
+    itemHeight: 35,
     gap: 2,
     labelClassName: "text-[10px] leading-3",
   },
   large: {
     iconSize: 26,
     itemWidth: 72,
+    iconOnlyWidth: 56,
+    itemHeight: 44,
     gap: 6,
     labelClassName: "text-xs leading-4",
   },
@@ -81,16 +89,22 @@ function ToolbarItem({
   label,
   showLabel,
   size,
+  iconOnlyWidth,
 }: {
   icon: React.ReactNode;
   label: string;
   showLabel: boolean;
   size: ToolbarSize;
+  iconOnlyWidth: number;
 }) {
   return (
     <View
-      className="items-center gap-0.5"
-      style={{ width: showLabel ? size.itemWidth : undefined }}
+      className="items-center justify-center gap-0.5"
+      style={
+        showLabel
+          ? { width: size.itemWidth }
+          : { width: iconOnlyWidth, minHeight: size.itemHeight }
+      }
     >
       {icon}
       {showLabel && (
@@ -125,10 +139,10 @@ export const TOOLBAR_ACTION_REGISTRY: Record<
   info: { Icon: Pencil, sfSymbol: "pencil" },
   favourite: { Icon: Star, sfSymbol: "star" },
   archive: { Icon: Archive, sfSymbol: "archivebox" },
-  refresh: { Icon: RefreshCw, sfSymbol: "arrow.clockwise" },
   offline: { Icon: ArrowDownToLine, sfSymbol: "arrow.down.circle" },
   browser: { Icon: Globe, sfSymbol: "safari" },
   share: { Icon: ShareIcon, sfSymbol: "square.and.arrow.up" },
+  recrawl: { Icon: RotateCw, sfSymbol: "arrow.clockwise" },
   delete: { Icon: Trash2, sfSymbol: "trash" },
 };
 
@@ -141,10 +155,10 @@ export function useToolbarActionLabels(): Record<ToolbarActionId, string> {
     info: t("bookmark_actions.edit_details"),
     favourite: t("bookmark_actions.favourite"),
     archive: t("bookmark_actions.archive"),
-    refresh: "Refresh Crawl",
     offline: t("bookmark_actions.download"),
     browser: t("bookmark_actions.open_in_browser"),
     share: t("bookmark_actions.share"),
+    recrawl: t("bookmark_actions.recrawl"),
     delete: t("bookmark_actions.delete"),
   };
 }
@@ -162,14 +176,14 @@ function toolbarShortLabel(t: MobileTFunction, id: ToolbarActionId): string {
       return t("bookmark_actions.favourite");
     case "archive":
       return t("bookmark_actions.archive");
-    case "refresh":
-      return "Refresh";
     case "offline":
       return t("bookmark_actions.download");
     case "browser":
       return t("bookmark_actions.browser_short");
     case "share":
       return t("bookmark_actions.share");
+    case "recrawl":
+      return t("bookmark_actions.recrawl");
     case "delete":
       return t("bookmark_actions.delete");
   }
@@ -196,14 +210,14 @@ export function translateToolbarRender(
       return t("bookmark_actions.tags");
     case "info":
       return t("bookmark_actions.edit_details");
-    case "refresh":
-      return "Refresh Crawl";
     case "offline":
       return t("bookmark_actions.download");
     case "browser":
       return t("bookmark_actions.open_in_browser");
     case "share":
       return t("bookmark_actions.share");
+    case "recrawl":
+      return t("bookmark_actions.recrawl");
     case "delete":
       return t("bookmark_actions.delete");
   }
@@ -296,17 +310,17 @@ function useToolbarActions(bookmark: ZBookmark, iconSize: number) {
       },
     });
 
-  const { mutate: recrawlBookmark, isPending: isRecrawling } =
+  const { mutate: recrawlBookmark, isPending: isRecrawlPending } =
     useRecrawlBookmark({
       onSuccess: () => {
         toast({
-          message: "The bookmark has been queued for refresh!",
+          message: t("bookmark_actions.recrawl_queued"),
           showProgress: false,
         });
       },
       onError: () => {
         toast({
-          message: "Something went wrong",
+          message: strings.somethingWentWrong,
           variant: "destructive",
           showProgress: false,
         });
@@ -404,15 +418,6 @@ function useToolbarActions(bookmark: ZBookmark, iconSize: number) {
       },
       disabled: isArchivePending,
     },
-    refresh: {
-      id: "refresh",
-      icon: makeIcon(RefreshCw),
-      shouldRender: isOwner && bookmark.content.type === BookmarkTypes.LINK,
-      onClick: () => {
-        recrawlBookmark({ bookmarkId: bookmark.id });
-      },
-      disabled: isRecrawling,
-    },
     offline: {
       id: "offline",
       icon: makeIcon(ArrowDownToLine),
@@ -455,6 +460,13 @@ function useToolbarActions(bookmark: ZBookmark, iconSize: number) {
       },
       disabled: false,
     },
+    recrawl: {
+      id: "recrawl",
+      icon: makeIcon(RotateCw),
+      shouldRender: isOwner && bookmark.content.type === BookmarkTypes.LINK,
+      onClick: () => recrawlBookmark({ bookmarkId: bookmark.id }),
+      disabled: isRecrawlPending,
+    },
     delete: {
       id: "delete",
       icon: makeIcon(Trash2),
@@ -469,6 +481,7 @@ function useToolbarActions(bookmark: ZBookmark, iconSize: number) {
     .filter((a): a is ToolbarAction => a !== undefined);
 
   const overflowActions = (settings.overflowActions ?? [])
+    .filter((id) => id !== "recrawl" || !settings.toolbarActions.includes(id))
     .map((id) => allActions[id])
     .filter((a): a is ToolbarAction => a !== undefined);
 
@@ -561,10 +574,21 @@ export default function BottomActions({ bookmark }: BottomActionsProps) {
   const { menuIconColor, destructiveMenuIconColor } = useMenuIconColors();
 
   const itemCount = barActions.filter((a) => a.shouldRender).length + 1;
-  const showLabels = large
-    ? itemCount * (size.itemWidth + size.gap) + LARGE_TOOLBAR_CHROME_WIDTH <=
-      readerWidth
-    : itemCount <= MAX_LABELED_TOOLBAR_ITEMS;
+  const chromeWidth = !shouldUseGlassPill
+    ? FALLBACK_TOOLBAR_CHROME_WIDTH
+    : large
+      ? LARGE_TOOLBAR_CHROME_WIDTH
+      : REGULAR_TOOLBAR_CHROME_WIDTH;
+  // Phones keep labels up to the item cap; anything wider (like an iPad reader
+  // next to the sidebar) keeps them whenever the labeled row fits.
+  const showLabels =
+    (!large && itemCount <= MAX_LABELED_TOOLBAR_ITEMS) ||
+    itemCount * (size.itemWidth + size.gap) + chromeWidth <= readerWidth;
+  // Tap-target-sized slots, narrowed when that many don't fit the reader.
+  const iconOnlyWidth = Math.min(
+    size.iconOnlyWidth,
+    Math.floor((readerWidth - chromeWidth) / itemCount) - size.gap,
+  );
   const bottomMargin = shouldUseGlassPill ? Math.max(insets.bottom - 8, 4) : 8;
 
   // Build native menu actions for the overflow ellipsis
@@ -655,6 +679,7 @@ export default function BottomActions({ bookmark }: BottomActionsProps) {
                   }
                   showLabel={showLabels}
                   size={size}
+                  iconOnlyWidth={iconOnlyWidth}
                 />
               </Pressable>
             ),
@@ -689,6 +714,7 @@ export default function BottomActions({ bookmark }: BottomActionsProps) {
               label={more}
               showLabel={showLabels}
               size={size}
+              iconOnlyWidth={iconOnlyWidth}
             />
           </Pressable>
         </MenuView>

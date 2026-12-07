@@ -20,7 +20,10 @@ test("video summaries migrate without changing existing AI models and delete wit
       INSERT INTO userAIConfig (userId, provider, baseUrl, textModel, imageModel, outputSchema, updatedAt)
       VALUES ('u-video', 'openai', 'https://example.com', 'text', 'image', 'plain', 0);
     `);
-    assert.deepEqual(migrate(db), ["0102_video_summary"]);
+    assert.deepEqual(migrate(db), [
+      "0102_video_summary",
+      "0103_import_staging_session_status_created_at_idx",
+    ]);
     const profile = db
       .prepare(
         "SELECT textModel, imageModel, videoSummaryModel FROM userAIConfig",
@@ -38,6 +41,28 @@ test("video summaries migrate without changing existing AI models and delete wit
       db.prepare("SELECT count(*) AS count FROM videoSummary").get().count,
       0,
     );
+  } finally {
+    db.close();
+  }
+});
+
+test("adds the upstream import index to an already deployed v0.35 database", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    migrate(db, entries.slice(0, 103));
+    assert.deepEqual(migrate(db), [
+      "0103_import_staging_session_status_created_at_idx",
+    ]);
+    assert.deepEqual(
+      db
+        .prepare(
+          "PRAGMA index_info('importStaging_session_status_createdAt_idx')",
+        )
+        .all()
+        .map((column) => column.name),
+      ["importSessionId", "status", "createdAt"],
+    );
+    assert.deepEqual(migrate(db), []);
   } finally {
     db.close();
   }

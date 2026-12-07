@@ -7,6 +7,7 @@ import { clearPersistedCache } from "./offlineCache";
 import { clearOfflineDownloadStorage } from "./offlineDownloadPrefs";
 import { clearOfflineLibrary } from "./offlineLibrary";
 import { resetOfflineDownloads } from "./offlineSync";
+import { clearPendingBookmarks } from "./pendingBookmarks";
 import { resetPurchasesUser } from "./purchases";
 import useAppSettings from "./settings";
 
@@ -32,7 +33,11 @@ export function useSession() {
     if (settings.apiKeyId) {
       deleteKey({ id: settings.apiKeyId });
     }
-    setSettings({ ...settings, apiKey: undefined, apiKeyId: undefined });
+    const signedOut = setSettings({
+      ...settings,
+      apiKey: undefined,
+      apiKeyId: undefined,
+    });
     queryClient.clear();
     clearPersistedCache();
     clearOfflineLibrary();
@@ -40,6 +45,9 @@ export function useSession() {
     // After clearing: it notifies the download status screen, which reloads
     // from storage.
     resetOfflineDownloads();
+    // Clear after the key is gone so pending saves cannot cross sessions.
+    await signedOut;
+    clearPendingBookmarks();
   }, [client, deleteKey, queryClient, settings, setSettings]);
 
   return {

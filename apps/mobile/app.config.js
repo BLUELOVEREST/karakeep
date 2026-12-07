@@ -34,7 +34,7 @@ export default {
           scheme: "karakeep",
         }),
     slug: "hoarder",
-    version: "1.15.0",
+    version: "1.16.0",
     orientation: "portrait",
     icon: "./assets/icon.png",
     userInterfaceStyle: "automatic",
@@ -69,7 +69,7 @@ export default {
           NSAllowsArbitraryLoads: true,
         },
       },
-      buildNumber: "57",
+      buildNumber: "63",
     },
     android: {
       ...(GOOGLE_SERVICES_FILE
@@ -93,7 +93,7 @@ export default {
       package: IS_DEV
         ? "app.hoarder.hoardermobile.dev"
         : "app.hoarder.hoardermobile",
-      versionCode: 57,
+      versionCode: 63,
     },
     plugins: [
       ...(GOOGLE_SERVICES_FILE
@@ -134,6 +134,8 @@ export default {
             usesCleartextTraffic: true,
             targetSdkVersion: 36,
             ndkVersion: "27.1.12297006",
+            enableMinifyInReleaseBuilds: true,
+            enableShrinkResourcesInReleaseBuilds: true,
           },
         },
       ],
@@ -147,6 +149,9 @@ export default {
           url: "https://sentry.io/",
           project: "react-native",
           organization: "localhost-labs-ltd",
+          experimental_android: {
+            enableAndroidGradlePlugin: true,
+          },
         },
       ],
     ],

@@ -13,12 +13,16 @@ const zToolbarActionId = z.enum([
   "info",
   "favourite",
   "archive",
-  "refresh",
   "browser",
   "offline",
   "share",
+  "recrawl",
   "delete",
 ]);
+
+const zStoredToolbarActionId = z
+  .union([zToolbarActionId, z.literal("refresh")])
+  .transform((id) => (id === "refresh" ? "recrawl" : id));
 
 export type ToolbarActionId = z.infer<typeof zToolbarActionId>;
 
@@ -32,10 +36,10 @@ export const DEFAULT_TOOLBAR_ACTIONS: ToolbarActionId[] = [
 
 export const DEFAULT_OVERFLOW_ACTIONS: ToolbarActionId[] = [
   "archive",
-  "refresh",
   "info",
   "offline",
   "browser",
+  "recrawl",
   "delete",
 ];
 
@@ -55,6 +59,11 @@ const zSettingsSchema = z.object({
   bookmarkSortOrder: z.enum(["asc", "desc"]).optional().default("desc"),
   showNotes: z.boolean().optional().default(false),
   keepScreenOnWhileReading: z.boolean().optional().default(false),
+  // Wide iOS windows show a sidebar instead of the tab bar unless this is off.
+  showSidebar: z.boolean().optional().default(true),
+  // Set once people have saved through the share sheet, or have seen or
+  // dismissed the tip that shows them how.
+  shareSheetTipSeen: z.boolean().optional().default(false),
   customHeaders: z.record(z.string(), z.string()).optional().default({}),
   // Reader settings (local device overrides)
   readerFontSize: z.number().int().min(12).max(24).optional(),
@@ -62,13 +71,15 @@ const zSettingsSchema = z.object({
   readerFontFamily: zReaderFontFamilySchema.optional(),
   // Toolbar customization
   toolbarActions: z
-    .array(zToolbarActionId)
+    .array(zStoredToolbarActionId)
     .optional()
-    .default(DEFAULT_TOOLBAR_ACTIONS),
+    .default(DEFAULT_TOOLBAR_ACTIONS)
+    .transform((actions) => [...new Set(actions)]),
   overflowActions: z
-    .array(zToolbarActionId)
+    .array(zStoredToolbarActionId)
     .optional()
-    .default(DEFAULT_OVERFLOW_ACTIONS),
+    .default(DEFAULT_OVERFLOW_ACTIONS)
+    .transform((actions) => [...new Set(actions)]),
 });
 
 export type Settings = z.infer<typeof zSettingsSchema>;
@@ -92,6 +103,8 @@ const useSettings = create<AppSettingsState>((set, get) => ({
       bookmarkSortOrder: "desc",
       showNotes: false,
       keepScreenOnWhileReading: false,
+      showSidebar: true,
+      shareSheetTipSeen: false,
       customHeaders: {},
       toolbarActions: DEFAULT_TOOLBAR_ACTIONS,
       overflowActions: DEFAULT_OVERFLOW_ACTIONS,
