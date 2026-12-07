@@ -14,6 +14,7 @@ import { assets, AssetTypes, users, videoSummaries } from "@karakeep/db/schema";
 import {
   createAssetReadStream,
   getVideoSummaryAI,
+  requestTranscription,
   sanitizeUserAIError,
   VideoSummaryQueue,
 } from "@karakeep/shared-server";
@@ -26,7 +27,6 @@ import {
   VIDEO_SUMMARY_OUTPUT_TOKENS,
 } from "@karakeep/shared/types/videoSummary";
 import type { VideoSummarySegmentCoverage } from "@karakeep/shared/types/videoSummary";
-import { createUserAIFetch } from "@karakeep/shared/userAINetwork";
 
 import {
   buildVideoSegmentPrompt,
@@ -47,7 +47,6 @@ const fileInput = [
 ];
 const MiB = 1024 * 1024;
 type SummaryAI = NonNullable<ReturnType<typeof getVideoSummaryAI>>;
-type Transcription = NonNullable<SummaryAI["transcription"]>;
 
 function pendingRun(data: JobData) {
   return and(
@@ -103,59 +102,6 @@ async function extractAudio(
     { encoding: "buffer", signal, timeout: 60_000, maxBuffer: 12 * MiB },
   );
   return audio;
-}
-
-async function transcribe(
-  fetcher: ReturnType<typeof createUserAIFetch>,
-  settings: Transcription,
-  audio: Buffer,
-  signal: AbortSignal,
-) {
-  const headers = new Headers({ Authorization: `Bearer ${settings.apiKey}` });
-  let body: BodyInit;
-  if (settings.protocol === "openai") {
-    const form = new FormData();
-    form.set("model", settings.model);
-    form.set(
-      "file",
-      new Blob([Uint8Array.from(audio)], { type: "audio/mpeg" }),
-      "audio.mp3",
-    );
-    body = form;
-  } else {
-    headers.set("Content-Type", "application/json");
-    body = JSON.stringify({
-      model: settings.model,
-      input: {
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "input_audio",
-                input_audio: {
-                  data: `data:audio/mpeg;base64,${audio.toString("base64")}`,
-                },
-              },
-            ],
-          },
-        ],
-      },
-      parameters: { format: "mp3", sample_rate: 16000 },
-    });
-  }
-  const response = await fetcher(settings.endpoint, {
-    method: "POST",
-    headers,
-    body,
-    signal,
-  });
-  if (!response.ok) throw sanitizeUserAIError({ status: response.status });
-  const payload: unknown = await response.json();
-  const text = z.string().trim();
-  return settings.protocol === "openai"
-    ? z.object({ text }).parse(payload).text
-    : z.object({ output: z.object({ text }) }).parse(payload).output.text;
 }
 
 function segmentInput(file: string, segment: VideoSegment) {
@@ -276,11 +222,6 @@ async function transcribeTrack(
   const settings = ai.transcription;
   const result: (VideoSegment & { text: string })[] = [];
   if (!settings) return result;
-  const fetcher = createUserAIFetch(settings.endpoint, {
-    allowedPrivateOrigins: ai.allowedPrivateOrigins,
-    timeoutMs: 120_000,
-    maxResponseBytes: 512 * 1024,
-  });
   const pending = planVideoSegments(duration, settings.maxSeconds);
   let consecutiveFailures = 0;
   for (const segment of pending) {
@@ -304,25 +245,25 @@ async function transcribeTrack(
       }
       result.push({
         ...segment,
-        text: await transcribe(fetcher, settings, audio, signal),
+        text: await requestTranscription(
+          settings,
+          audio,
+          "mp3",
+          ai.allowedPrivateOrigins,
+          signal,
+        ),
       });
       consecutiveFailures = 0;
     } catch (error) {
       signal.throwIfAborted();
       logger.warn(
-        "[VideoSummary] Transcription failed for %s [%s–%s]: %s",
-        bookmarkId,
-        segment.start.toFixed(2),
-        segment.end.toFixed(2),
-        sanitizeUserAIError(error).code,
+        `[VideoSummary] Transcription failed for ${bookmarkId} [${segment.start.toFixed(2)}-${segment.end.toFixed(2)}]: ${sanitizeUserAIError(error).code}`,
       );
       consecutiveFailures++;
     }
   }
   logger.info(
-    "[VideoSummary] Transcribed %d audio piece(s) for %s",
-    result.length,
-    bookmarkId,
+    `[VideoSummary] Transcribed ${result.length} audio piece(s) for ${bookmarkId}`,
   );
   return result;
 }

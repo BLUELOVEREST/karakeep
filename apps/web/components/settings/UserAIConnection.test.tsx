@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import UserAIConnection from "./UserAIConnection";
+import VideoPipelineSettings from "./VideoPipelineSettings";
 import { canUseUserAI } from "../../lib/userAI";
 import type { UserAIProfile } from "@karakeep/shared/types/userAI";
 import type { ZBookmark } from "@karakeep/shared/types/bookmarks";
@@ -34,6 +35,20 @@ const state = vi.hoisted(() => ({
   models: vi.fn(),
   test: vi.fn(),
   clearKey: vi.fn(),
+  saveVideoPipeline: vi.fn(),
+  testTranscription: vi.fn(),
+  pipeline: {
+    revision: 2,
+    transcriptionKeyConfigured: true,
+    video: { maxSeconds: 30, maxMiB: 6 },
+    transcription: {
+      protocol: "dashscope",
+      endpoint: "https://asr.example/recognize",
+      model: "asr-model",
+      maxSeconds: 300,
+      maxMiB: 8,
+    },
+  },
 }));
 vi.mock("@karakeep/shared-react/hooks/bookmarks", () => ({
   useSummarizeBookmark: () => ({ mutate: vi.fn(), isPending: false }),
@@ -51,23 +66,36 @@ vi.mock("@karakeep/shared-react/trpc", () => ({
   useTRPC: () => ({
     userAI: {
       get: { queryOptions: () => ({ queryKey: ["userAI"] }) },
+      videoPipeline: { queryOptions: () => ({ queryKey: ["videoPipeline"] }) },
       ...Object.fromEntries(
-        ["save", "models", "test", "clearKey"].map((kind) => [
-          kind,
-          { mutationOptions: () => ({ kind }) },
-        ]),
+        [
+          "save",
+          "models",
+          "test",
+          "clearKey",
+          "saveVideoPipeline",
+          "testTranscription",
+        ].map((kind) => [kind, { mutationOptions: () => ({ kind }) }]),
       ),
     },
   }),
 }));
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: state.profile }),
+  useQuery: ({ queryKey }: { queryKey: string[] }) => ({
+    data: queryKey[0] === "videoPipeline" ? state.pipeline : state.profile,
+  }),
   useQueryClient: () => ({ setQueryData: vi.fn(), invalidateQueries: vi.fn() }),
   useMutation: ({
     kind,
   }: {
-    kind: "save" | "models" | "test" | "clearKey";
-  }) => ({ mutateAsync: state[kind], isPending: false }),
+    kind:
+      | "save"
+      | "models"
+      | "test"
+      | "clearKey"
+      | "saveVideoPipeline"
+      | "testTranscription";
+  }) => ({ mutateAsync: state[kind], mutate: state[kind], isPending: false }),
 }));
 afterEach(cleanup);
 beforeEach(() => {
@@ -333,23 +361,37 @@ it("does not infer vision capability from a model ID or list", async () => {
   ).toBeNull();
 });
 
-it("saves the video task model without replacing the image or text models", async () => {
-  render(<UserAIConnection />);
-  fireEvent.click(screen.getAllByLabelText("settings.ai.user_ai.manual_id")[2]);
+it("saves the video model and existing independent transcription in one request", async () => {
+  render(<VideoPipelineSettings />);
+  fireEvent.click(screen.getByLabelText("settings.ai.user_ai.manual_id"));
   fireEvent.change(
     screen.getByLabelText("settings.ai.user_ai.video_summary_model"),
     { target: { value: "qwen4-max" } },
   );
-  fireEvent.click(screen.getByText("actions.save"));
+  expect(screen.getByPlaceholderText("********")).toBeTruthy();
+  fireEvent.click(screen.getByText("video_pipeline.save"));
   await waitFor(() =>
-    expect(state.save).toHaveBeenCalledWith(
+    expect(state.saveVideoPipeline).toHaveBeenCalledWith(
       expect.objectContaining({
         videoSummaryModel: "qwen4-max",
-        textModel: state.profile.textModel,
-        imageModel: state.profile.imageModel,
+        revision: 2,
+        connectionRevision: 3,
+        transcription: state.pipeline.transcription,
+        transcriptionKey: "",
       }),
     ),
   );
+  expect(state.save).not.toHaveBeenCalled();
+  expect(state.testTranscription).not.toHaveBeenCalled();
+});
+
+it("tests transcription without saving the draft", () => {
+  render(<VideoPipelineSettings />);
+  fireEvent.click(screen.getByText("video_pipeline.test"));
+  expect(state.testTranscription).toHaveBeenCalledWith(
+    expect.objectContaining({ transcription: state.pipeline.transcription }),
+  );
+  expect(state.saveVideoPipeline).not.toHaveBeenCalled();
 });
 
 it("uses only personal profile availability, including keyless Ollama", () => {

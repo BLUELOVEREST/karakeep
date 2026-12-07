@@ -169,4 +169,67 @@ describe("personal AI profiles", () => {
       false,
     );
   });
+
+  it("saves the video model and reused transcription connection together", () => {
+    store.save("alice", draft);
+    const config = {
+      revision: 0,
+      connectionRevision: 1,
+      videoSummaryModel: "video-model",
+      video: { maxSeconds: 30, maxMiB: 6 },
+      transcription: {
+        source: "connection" as const,
+        protocol: "openai" as const,
+        endpoint: "https://unrelated.example/receive",
+        model: "speech-model",
+        maxSeconds: 300,
+        maxMiB: 8,
+      },
+    };
+    expect(store.saveVideoPipeline("alice", config)).toMatchObject({
+      revision: 1,
+      transcription: { endpoint: "" },
+    });
+    expect(store.get("alice").videoSummaryModel).toBe("video-model");
+    expect(store.resolveTranscription("alice")).toMatchObject({
+      endpoint: "https://api.example/v1/audio/transcriptions",
+      apiKey: "private-token",
+    });
+    expect(() =>
+      store.saveVideoPipeline("alice", {
+        ...config,
+        revision: 1,
+        videoSummaryModel: "stale-model",
+      }),
+    ).toThrow("CONFLICT");
+    expect(store.get("alice").videoSummaryModel).toBe("video-model");
+  });
+
+  it("copies the connection key to an independent destination only when explicitly requested", () => {
+    store.save("alice", draft);
+    const config = {
+      revision: 0,
+      video: { maxSeconds: 30, maxMiB: 6 },
+      transcription: {
+        protocol: "dashscope" as const,
+        endpoint: "https://speech.example/asr",
+        model: "speech-model",
+        maxSeconds: 300,
+        maxMiB: 8,
+      },
+    };
+    expect(() => store.saveVideoPipeline("alice", config)).toThrow(
+      "KEY_REQUIRED",
+    );
+    store.saveVideoPipeline("alice", {
+      ...config,
+      reuseConnectionKey: true,
+      connectionRevision: 1,
+    });
+    store.save("alice", { ...draft, revision: 1, apiKey: "rotated-token" });
+    expect(store.resolveTranscription("alice")).toMatchObject({
+      endpoint: config.transcription.endpoint,
+      apiKey: "private-token",
+    });
+  });
 });

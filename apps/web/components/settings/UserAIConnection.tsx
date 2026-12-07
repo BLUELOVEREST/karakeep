@@ -44,7 +44,7 @@ interface TestResult {
   errorCode: UserAIErrorCode | null;
 }
 
-function ModelPicker({
+export function ModelPicker({
   kind,
   value,
   models,
@@ -167,7 +167,6 @@ function ConnectionForm({ initial }: { initial: UserAIProfile }) {
     baseUrl: value.baseUrl,
     textModel: value.textModel,
     imageModel: value.imageModel,
-    videoSummaryModel: value.videoSummaryModel ?? null,
     outputSchema: value.outputSchema,
     useMaxCompletionTokens: value.useMaxCompletionTokens,
     revision: value.revision,
@@ -421,15 +420,6 @@ function ConnectionForm({ initial }: { initial: UserAIProfile }) {
                 edit({ imageModel: imageModel || null })
               }
             />
-            <ModelPicker
-              kind="video_summary"
-              value={draft.videoSummaryModel ?? ""}
-              models={models}
-              loaded={loaded}
-              onChange={(videoSummaryModel) =>
-                edit({ videoSummaryModel: videoSummaryModel || null })
-              }
-            />
           </div>
           <div className="space-y-2">
             <label htmlFor="user-ai-output" className="text-sm font-medium">
@@ -528,5 +518,5 @@ export default function UserAIConnection() {
         {t(`settings.ai.user_ai.${query.isError ? "load_failed" : "loading"}`)}
       </p>
     );
-  return <ConnectionForm initial={query.data} />;
+  return <ConnectionForm key={query.data.revision} initial={query.data} />;
 }

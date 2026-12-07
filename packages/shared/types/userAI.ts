@@ -77,6 +77,9 @@ export type UserAIModel = z.infer<typeof zUserAIModel>;
 
 export const defaultVideoInputLimits = { maxSeconds: 30, maxMiB: 6 };
 
+export const dashScopeTokenPlanEndpoint =
+  "https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation";
+
 export const zVideoPipeline = z.object({
   video: z.object({
     maxSeconds: z.number().int().min(5).max(300),
@@ -84,11 +87,16 @@ export const zVideoPipeline = z.object({
   }),
   transcription: z
     .object({
+      source: z.enum(["connection", "custom"]).optional(),
       protocol: z.enum(["dashscope", "openai"]),
-      endpoint: z.string().trim().min(1).max(2048),
+      endpoint: z.string().trim().max(2048),
       model: z.string().trim().min(1).max(256),
       maxSeconds: z.number().int().min(5).max(1800),
       maxMiB: z.number().int().min(1).max(32),
+    })
+    .refine((value) => value.source === "connection" || !!value.endpoint, {
+      path: ["endpoint"],
+      message: "Enter the transcription endpoint",
     })
     .nullable(),
 });
@@ -98,7 +106,10 @@ export const zVideoPipelineProfile = zVideoPipeline.extend({
 });
 export const zVideoPipelineSave = zVideoPipeline.extend({
   revision: z.number().int().nonnegative(),
+  connectionRevision: z.number().int().nonnegative().optional(),
+  videoSummaryModel: zUserAISettings.shape.videoSummaryModel,
   transcriptionKey: z.string().trim().max(4096).optional(),
+  reuseConnectionKey: z.boolean().optional(),
 });
 export type VideoPipeline = z.infer<typeof zVideoPipeline>;
 export type VideoPipelineSave = z.infer<typeof zVideoPipelineSave>;

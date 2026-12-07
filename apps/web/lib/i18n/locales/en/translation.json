@@ -1,6 +1,15 @@
 {
   "video_pipeline": {
-    "title": "Video analysis",
+    "title": "Video summary",
+    "source": "Transcription connection",
+    "reuse_connection": "Reuse current AI connection",
+    "custom_connection": "Use a separate endpoint",
+    "copy_connection_key": "Use current AI key for this endpoint",
+    "load_models": "Load video models",
+    "limits": "Advanced limits",
+    "test": "Test transcription",
+    "test_passed": "Transcription interface responded",
+    "configure_connection": "Save an AI connection first.",
     "video_seconds": "Video segment limit (seconds)",
     "video_size": "Video file limit (MiB)",
     "transcription": "Audio transcription",

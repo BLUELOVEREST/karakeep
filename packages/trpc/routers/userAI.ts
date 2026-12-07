@@ -4,6 +4,8 @@ import {
   UserAIProfiles,
   discoverUserAIModels,
   testUserAIConnection,
+  requestTranscription,
+  transcriptionTestAudio,
   sanitizeUserAIError,
 } from "@karakeep/shared-server";
 import serverConfig from "@karakeep/shared/config";
@@ -69,6 +71,37 @@ export const userAIRouter = router({
       return safe(() =>
         new UserAIProfiles(ctx.db).saveVideoPipeline(ctx.user.id, input),
       );
+    }),
+  testTranscription: procedure
+    .input(zVideoPipelineSave)
+    .mutation(async ({ ctx, input }) => {
+      limit(ctx.user.id, "transcriptionTest", 6);
+      const settings = safe(() =>
+        new UserAIProfiles(ctx.db).resolveTranscriptionDraft(
+          ctx.user.id,
+          input,
+        ),
+      );
+      if (!settings)
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Enable transcription first.",
+        });
+      try {
+        await requestTranscription(
+          settings,
+          transcriptionTestAudio(),
+          "wav",
+          serverConfig.userAI.allowedPrivateOrigins,
+          AbortSignal.timeout(20000),
+        );
+        return { passed: true };
+      } catch (error) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: sanitizeUserAIError(error).message,
+        });
+      }
     }),
   get: procedure
     .output(zUserAIProfile)

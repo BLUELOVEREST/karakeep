@@ -45,7 +45,10 @@ vi.mock("@karakeep/shared/queueing", () => ({
 vi.mock("@karakeep/shared/userAINetwork", () => ({
   createUserAIFetch: () => mocks.asr,
 }));
-vi.mock("@karakeep/shared-server", () => ({
+vi.mock("@karakeep/shared-server", async () => ({
+  requestTranscription: (
+    await import("../../../packages/shared-server/src/userAI/transcription")
+  ).requestTranscription,
   createAssetReadStream: mocks.assetStream,
   getVideoSummaryAI: mocks.getAI,
   sanitizeUserAIError: () => new Error("Safe model error"),

@@ -1,6 +1,15 @@
 {
   "video_pipeline": {
-    "title": "视频分析",
+    "title": "视频摘要",
+    "source": "转写连接",
+    "reuse_connection": "复用当前 AI 连接",
+    "custom_connection": "使用独立转写接口",
+    "copy_connection_key": "允许此地址使用当前 AI Key",
+    "load_models": "加载视频模型列表",
+    "limits": "高级限制",
+    "test": "测试转写",
+    "test_passed": "转写接口响应正常",
+    "configure_connection": "请先保存 AI 连接。",
     "video_seconds": "画面分段上限（秒）",
     "video_size": "单段视频大小上限（MiB）",
     "transcription": "语音转写",

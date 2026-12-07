@@ -69,40 +69,89 @@ export class UserAIProfiles {
     };
   }
 
+  private connectionAudioKey(
+    userId: string,
+    row: typeof userAIConfigs.$inferSelect,
+  ) {
+    if (!row.encryptedApiKey) throw new UserAIError("KEY_REQUIRED");
+    return decryptAIKey(
+      row.encryptedApiKey,
+      context(userId, row),
+      this.masterKey,
+    );
+  }
+
+  private prepareTranscription(userId: string, draft: VideoPipelineSave) {
+    const row = this.row(userId);
+    if (!row) throw new UserAIError("UNCONFIGURED");
+    if (
+      (row.videoPipeline?.revision ?? 0) !== draft.revision ||
+      ((draft.connectionRevision !== undefined ||
+        draft.videoSummaryModel !== undefined ||
+        draft.transcription?.source === "connection" ||
+        draft.reuseConnectionKey) &&
+        draft.connectionRevision !== row.revision)
+    )
+      throw new UserAIError("CONFLICT");
+    const audio = draft.transcription;
+    if (!audio) return null;
+    if (audio.source === "connection") {
+      if (row.provider !== "openai") throw new UserAIError("UNCONFIGURED");
+      return {
+        ...audio,
+        protocol: "openai" as const,
+        endpoint: normalizeUserAIBaseUrl(row.baseUrl) + "/audio/transcriptions",
+        apiKey: this.connectionAudioKey(userId, row),
+      };
+    }
+    const settings = {
+      ...audio,
+      endpoint: normalizeUserAIBaseUrl(audio.endpoint),
+    };
+    if (!settings.endpoint.startsWith("https://"))
+      throw new UserAIError("INVALID_URL");
+    if (draft.transcriptionKey)
+      return { ...settings, apiKey: draft.transcriptionKey };
+    if (draft.reuseConnectionKey)
+      return { ...settings, apiKey: this.connectionAudioKey(userId, row) };
+    if (!row.encryptedTranscriptionKey) throw new UserAIError("KEY_REQUIRED");
+    const previous = row.videoPipeline?.transcription;
+    if (
+      !previous ||
+      audioContext(userId, previous) !== audioContext(userId, settings)
+    )
+      throw new UserAIError("KEY_REENTRY_REQUIRED");
+    return {
+      ...settings,
+      apiKey: decryptAIKey(
+        row.encryptedTranscriptionKey,
+        audioContext(userId, settings),
+        this.masterKey,
+      ),
+    };
+  }
+
+  resolveTranscriptionDraft(userId: string, draft: VideoPipelineSave) {
+    return this.prepareTranscription(userId, draft);
+  }
+
   saveVideoPipeline(userId: string, draft: VideoPipelineSave) {
     return this.db.transaction(() => {
-      const row = this.row(userId);
-      if (!row) throw new UserAIError("UNCONFIGURED");
-      if ((row.videoPipeline?.revision ?? 0) !== draft.revision)
-        throw new UserAIError("CONFLICT");
-      const transcription = draft.transcription
-        ? {
-            ...draft.transcription,
-            endpoint: normalizeUserAIBaseUrl(draft.transcription.endpoint),
-          }
-        : null;
-      let encryptedTranscriptionKey = transcription
-        ? row.encryptedTranscriptionKey
-        : null;
-      if (transcription) {
-        if (!transcription.endpoint.startsWith("https://"))
-          throw new UserAIError("INVALID_URL");
-        if (draft.transcriptionKey) {
+      const prepared = this.prepareTranscription(userId, draft);
+      let transcription: VideoPipeline["transcription"] = null;
+      let encryptedTranscriptionKey: string | null = null;
+      if (prepared) {
+        const { apiKey, ...settings } = prepared;
+        transcription =
+          settings.source === "connection"
+            ? { ...settings, endpoint: "" }
+            : settings;
+        if (settings.source !== "connection")
           encryptedTranscriptionKey = encryptAIKey(
-            draft.transcriptionKey,
-            audioContext(userId, transcription),
+            apiKey,
+            audioContext(userId, settings),
             this.masterKey,
           );
-        } else {
-          if (!encryptedTranscriptionKey) throw new UserAIError("KEY_REQUIRED");
-          const previous = row.videoPipeline?.transcription;
-          if (
-            !previous ||
-            audioContext(userId, previous) !==
-              audioContext(userId, transcription)
-          )
-            throw new UserAIError("KEY_REENTRY_REQUIRED");
-        }
       }
       this.db
         .update(userAIConfigs)
@@ -113,6 +162,11 @@ export class UserAIProfiles {
             revision: draft.revision + 1,
           },
           encryptedTranscriptionKey,
+          ...(draft.videoSummaryModel !== undefined && {
+            videoSummaryModel: draft.videoSummaryModel,
+            revision: draft.connectionRevision! + 1,
+            updatedAt: new Date(),
+          }),
         })
         .where(eq(userAIConfigs.userId, userId))
         .run();
@@ -123,7 +177,17 @@ export class UserAIProfiles {
   resolveTranscription(userId: string) {
     const row = this.row(userId);
     const settings = row?.videoPipeline?.transcription;
-    if (!settings || !row.encryptedTranscriptionKey) return null;
+    if (!row || !settings) return null;
+    if (settings.source === "connection") {
+      if (row.provider !== "openai" || !row.encryptedApiKey) return null;
+      return {
+        ...settings,
+        protocol: "openai" as const,
+        endpoint: normalizeUserAIBaseUrl(row.baseUrl) + "/audio/transcriptions",
+        apiKey: this.connectionAudioKey(userId, row),
+      };
+    }
+    if (!row.encryptedTranscriptionKey) return null;
     return {
       ...settings,
       apiKey: decryptAIKey(

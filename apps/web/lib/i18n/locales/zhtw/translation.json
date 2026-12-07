@@ -1,6 +1,15 @@
 {
   "video_pipeline": {
-    "title": "影片分析",
+    "title": "影片摘要",
+    "source": "轉錄連線",
+    "reuse_connection": "重用目前的 AI 連線",
+    "custom_connection": "使用獨立的轉錄端點",
+    "copy_connection_key": "允許此端點使用目前的 AI 金鑰",
+    "load_models": "載入影片模型清單",
+    "limits": "進階限制",
+    "test": "測試轉錄",
+    "test_passed": "轉錄端點回應正常",
+    "configure_connection": "請先儲存 AI 連線。",
     "video_seconds": "畫面分段上限（秒）",
     "video_size": "單段影片大小上限（MiB）",
     "transcription": "語音轉錄",
