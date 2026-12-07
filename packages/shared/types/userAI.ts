@@ -75,6 +75,34 @@ export type UserAIDraft = z.infer<typeof zUserAIDraft>;
 export type UserAIProfile = z.infer<typeof zUserAIProfile>;
 export type UserAIModel = z.infer<typeof zUserAIModel>;
 
+export const defaultVideoInputLimits = { maxSeconds: 30, maxMiB: 6 };
+
+export const zVideoPipeline = z.object({
+  video: z.object({
+    maxSeconds: z.number().int().min(5).max(300),
+    maxMiB: z.number().int().min(1).max(32),
+  }),
+  transcription: z
+    .object({
+      protocol: z.enum(["dashscope", "openai"]),
+      endpoint: z.string().trim().min(1).max(2048),
+      model: z.string().trim().min(1).max(256),
+      maxSeconds: z.number().int().min(5).max(1800),
+      maxMiB: z.number().int().min(1).max(32),
+    })
+    .nullable(),
+});
+export const zVideoPipelineProfile = zVideoPipeline.extend({
+  revision: z.number().int().nonnegative(),
+  transcriptionKeyConfigured: z.boolean(),
+});
+export const zVideoPipelineSave = zVideoPipeline.extend({
+  revision: z.number().int().nonnegative(),
+  transcriptionKey: z.string().trim().max(4096).optional(),
+});
+export type VideoPipeline = z.infer<typeof zVideoPipeline>;
+export type VideoPipelineSave = z.infer<typeof zVideoPipelineSave>;
+
 const collator = new Intl.Collator("en", {
   numeric: true,
   sensitivity: "base",

@@ -1,4 +1,17 @@
 {
+  "video_pipeline": {
+    "title": "Video analysis",
+    "video_seconds": "Video segment limit (seconds)",
+    "video_size": "Video file limit (MiB)",
+    "transcription": "Audio transcription",
+    "protocol": "Transcription protocol",
+    "model": "Transcription model",
+    "endpoint": "Transcription endpoint (HTTPS)",
+    "audio_seconds": "Audio request limit (seconds)",
+    "audio_size": "Audio file limit (MiB)",
+    "save": "Save video settings",
+    "saved": "Video settings saved"
+  },
   "video_summary": {
     "title": "AI video summary",
     "start": "Generate summary",
@@ -10,13 +23,12 @@
     "prompt": "Instructions (optional)",
     "edit_prompt": "Edit prompt",
     "view_full": "View full summary",
-    "ready": "Summary available",
+    "ready": "Summary generated",
     "copy": "Copy summary",
     "copied": "Summary copied",
     "copy_failed": "Could not copy. Select the summary text to copy it.",
     "disclosure": "Sends video segments or sampled frames and, when supported, the audio track to your configured AI provider.",
-    "partial": "Partial analysis",
-    "full_timeline": "Full timeline analyzed ({{ranges}})",
+    "full_visual_coverage": "Visuals covered the full video",
     "missing_video": "Visuals not analyzed: {{ranges}}",
     "missing_audio": "Audio not transcribed: {{ranges}}",
     "sampled_video": "Sampled frames instead of video: {{ranges}}",

@@ -81,6 +81,7 @@ import {
   SettingsSection,
 } from "./SettingsPage";
 import UserAIConnection from "./UserAIConnection";
+import VideoPipelineSettings from "./VideoPipelineSettings";
 import InferenceLanguagePicker from "./InferenceLanguagePicker";
 
 export function AIPreferences() {
@@ -940,6 +941,7 @@ export default function AISettings() {
       description={t("settings.ai.page_description")}
     >
       <UserAIConnection />
+      <VideoPipelineSettings />
       <AIPreferences />
       <TagStyleSelector />
       <CuratedTagsSelector />

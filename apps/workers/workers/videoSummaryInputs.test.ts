@@ -9,7 +9,8 @@ describe("full video summary inputs", () => {
     expect(planVideoSegments(90.25)).toEqual([
       { start: 0, end: 30 },
       { start: 30, end: 60 },
-      { start: 60, end: 90.25 },
+      { start: 60, end: 90 },
+      { start: 90, end: 90.25 },
     ]);
     expect(planVideoSegments(0.5)).toEqual([{ start: 0, end: 0.5 }]);
     expect(() => planVideoSegments(Infinity)).toThrow();

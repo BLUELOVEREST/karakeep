@@ -136,6 +136,12 @@ export const userAIConfigs = sqliteTable("userAIConfig", {
   textModel: text("textModel").notNull(),
   imageModel: text("imageModel"),
   videoSummaryModel: text("videoSummaryModel"),
+  videoPipeline: text("videoPipeline", { mode: "json" }).$type<
+    import("@karakeep/shared/types/userAI").VideoPipeline & {
+      revision?: number;
+    }
+  >(),
+  encryptedTranscriptionKey: text("encryptedTranscriptionKey"),
   outputSchema: text("outputSchema", {
     enum: ["structured", "json", "plain"],
   }).notNull(),

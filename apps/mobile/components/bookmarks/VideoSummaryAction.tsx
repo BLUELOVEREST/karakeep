@@ -36,17 +36,14 @@ export default function VideoSummaryAction({
   const [copyStatus, setCopyStatus] = useState<"copied" | "copy_failed">();
   const [draft, setDraft] = useState<string>();
   const result = query.data?.result;
-  const coverage =
-    result?.coverage && describeVideoSummaryCoverage(result.coverage);
+  const coverage = result?.coverage?.length
+    ? describeVideoSummaryCoverage(result.coverage)
+    : undefined;
   const prompt = draft ?? result?.prompt ?? "";
   const pending = start.isPending || query.data?.status === "pending";
   const error =
     start.error?.message ?? query.data?.error ?? query.error?.message;
-  const status = coverage
-    ? coverage.missingVideo || coverage.missingAudio
-      ? t("video_summary.partial")
-      : t("video_summary.full_timeline", { ranges: coverage.timeline })
-    : t("video_summary.ready");
+  const status = t("video_summary.ready");
   const pendingLabel = result
     ? t("video_summary.pending_with_result")
     : t("video_summary.pending");
@@ -197,13 +194,13 @@ export default function VideoSummaryAction({
                   <>
                     {coverage ? (
                       <View className="gap-1">
-                        {coverage.missingVideo && (
-                          <Text color="secondary" variant="footnote">
-                            {t("video_summary.missing_video", {
-                              ranges: coverage.missingVideo,
-                            })}
-                          </Text>
-                        )}
+                        <Text color="secondary" variant="footnote">
+                          {coverage.missingVideo
+                            ? t("video_summary.missing_video", {
+                                ranges: coverage.missingVideo,
+                              })
+                            : t("video_summary.full_visual_coverage")}
+                        </Text>
                         {coverage.missingAudio && (
                           <Text color="secondary" variant="footnote">
                             {t("video_summary.missing_audio", {

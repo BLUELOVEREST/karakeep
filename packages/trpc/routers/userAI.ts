@@ -13,6 +13,8 @@ import {
   zUserAIProfile,
   zUserAIModelsResult,
   zUserAITestResult,
+  zVideoPipelineProfile,
+  zVideoPipelineSave,
 } from "@karakeep/shared/types/userAI";
 import type { UserAIModel } from "@karakeep/shared/types/userAI";
 import { createScopedAuthedProcedure, router } from "../index";
@@ -54,6 +56,20 @@ function safe<T>(operation: () => T): T {
 }
 
 export const userAIRouter = router({
+  videoPipeline: procedure
+    .output(zVideoPipelineProfile)
+    .query(({ ctx }) =>
+      new UserAIProfiles(ctx.db).getVideoPipeline(ctx.user.id),
+    ),
+  saveVideoPipeline: procedure
+    .input(zVideoPipelineSave)
+    .output(zVideoPipelineProfile)
+    .mutation(({ ctx, input }) => {
+      limit(ctx.user.id, "write", 20);
+      return safe(() =>
+        new UserAIProfiles(ctx.db).saveVideoPipeline(ctx.user.id, input),
+      );
+    }),
   get: procedure
     .output(zUserAIProfile)
     .query(({ ctx }) => new UserAIProfiles(ctx.db).get(ctx.user.id)),

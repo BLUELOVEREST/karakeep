@@ -46,16 +46,13 @@ export default function VideoSummaryArea({
   const { query, start } = useVideoSummary(bookmarkId);
   const result = query.data?.result;
   const prompt = draft ?? result?.prompt ?? "";
-  const coverage =
-    result?.coverage && describeVideoSummaryCoverage(result.coverage);
+  const coverage = result?.coverage?.length
+    ? describeVideoSummaryCoverage(result.coverage)
+    : undefined;
   const pending = start.isPending || query.data?.status === "pending";
   const error =
     start.error?.message ?? query.data?.error ?? query.error?.message;
-  const status = coverage
-    ? coverage.missingVideo || coverage.missingAudio
-      ? t("video_summary.partial")
-      : t("video_summary.full_timeline", { ranges: coverage.timeline })
-    : t("video_summary.ready");
+  const status = t("video_summary.ready");
 
   const pendingLabel = result
     ? t("video_summary.pending_with_result")
@@ -204,13 +201,13 @@ export default function VideoSummaryArea({
               <>
                 {coverage ? (
                   <div className="space-y-1 text-sm text-muted-foreground">
-                    {coverage.missingVideo && (
-                      <p>
-                        {t("video_summary.missing_video", {
-                          ranges: coverage.missingVideo,
-                        })}
-                      </p>
-                    )}
+                    <p>
+                      {coverage.missingVideo
+                        ? t("video_summary.missing_video", {
+                            ranges: coverage.missingVideo,
+                          })
+                        : t("video_summary.full_visual_coverage")}
+                    </p>
                     {coverage.missingAudio && (
                       <p>
                         {t("video_summary.missing_audio", {

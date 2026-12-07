@@ -7,7 +7,10 @@ import type {
   UserAIDraft,
   UserAIProfile,
   UserAISettings,
+  VideoPipeline,
+  VideoPipelineSave,
 } from "@karakeep/shared/types/userAI";
+import { defaultVideoInputLimits } from "@karakeep/shared/types/userAI";
 import { normalizeUserAIBaseUrl } from "@karakeep/shared/userAINetwork";
 import { decryptAIKey, encryptAIKey, readAIEncryptionKey } from "./crypto";
 import { UserAIError, sanitizeUserAIError } from "./errors";
@@ -29,6 +32,16 @@ const defaults: UserAISettings = {
 };
 const context = (userId: string, settings: UserAISettings) =>
   JSON.stringify([userId, settings.provider, settings.baseUrl]);
+const audioContext = (
+  userId: string,
+  settings: NonNullable<VideoPipeline["transcription"]>,
+) =>
+  JSON.stringify([
+    "transcription",
+    userId,
+    settings.protocol,
+    settings.endpoint,
+  ]);
 
 export class UserAIProfiles {
   constructor(
@@ -42,6 +55,83 @@ export class UserAIProfiles {
       .from(userAIConfigs)
       .where(eq(userAIConfigs.userId, userId))
       .get();
+  }
+
+  getVideoPipeline(userId: string) {
+    const row = this.row(userId);
+    return {
+      ...(row?.videoPipeline ?? {
+        video: defaultVideoInputLimits,
+        transcription: null,
+      }),
+      revision: row?.videoPipeline?.revision ?? 0,
+      transcriptionKeyConfigured: !!row?.encryptedTranscriptionKey,
+    };
+  }
+
+  saveVideoPipeline(userId: string, draft: VideoPipelineSave) {
+    return this.db.transaction(() => {
+      const row = this.row(userId);
+      if (!row) throw new UserAIError("UNCONFIGURED");
+      if ((row.videoPipeline?.revision ?? 0) !== draft.revision)
+        throw new UserAIError("CONFLICT");
+      const transcription = draft.transcription
+        ? {
+            ...draft.transcription,
+            endpoint: normalizeUserAIBaseUrl(draft.transcription.endpoint),
+          }
+        : null;
+      let encryptedTranscriptionKey = transcription
+        ? row.encryptedTranscriptionKey
+        : null;
+      if (transcription) {
+        if (!transcription.endpoint.startsWith("https://"))
+          throw new UserAIError("INVALID_URL");
+        if (draft.transcriptionKey) {
+          encryptedTranscriptionKey = encryptAIKey(
+            draft.transcriptionKey,
+            audioContext(userId, transcription),
+            this.masterKey,
+          );
+        } else {
+          if (!encryptedTranscriptionKey) throw new UserAIError("KEY_REQUIRED");
+          const previous = row.videoPipeline?.transcription;
+          if (
+            !previous ||
+            audioContext(userId, previous) !==
+              audioContext(userId, transcription)
+          )
+            throw new UserAIError("KEY_REENTRY_REQUIRED");
+        }
+      }
+      this.db
+        .update(userAIConfigs)
+        .set({
+          videoPipeline: {
+            video: draft.video,
+            transcription,
+            revision: draft.revision + 1,
+          },
+          encryptedTranscriptionKey,
+        })
+        .where(eq(userAIConfigs.userId, userId))
+        .run();
+      return this.getVideoPipeline(userId);
+    });
+  }
+
+  resolveTranscription(userId: string) {
+    const row = this.row(userId);
+    const settings = row?.videoPipeline?.transcription;
+    if (!settings || !row.encryptedTranscriptionKey) return null;
+    return {
+      ...settings,
+      apiKey: decryptAIKey(
+        row.encryptedTranscriptionKey,
+        audioContext(userId, settings),
+        this.masterKey,
+      ),
+    };
   }
 
   get(userId: string): UserAIProfile {

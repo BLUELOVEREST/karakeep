@@ -18,6 +18,7 @@ import {
   VideoSummaryQueue,
 } from "@karakeep/shared-server";
 import { resolveInferenceLanguage } from "@karakeep/shared/aiLanguage";
+import logger from "@karakeep/shared/logger";
 import type { DequeuedJob } from "@karakeep/shared/queueing";
 import { getQueueClient } from "@karakeep/shared/queueing";
 import {
@@ -30,6 +31,7 @@ import { createUserAIFetch } from "@karakeep/shared/userAINetwork";
 import {
   buildVideoSegmentPrompt,
   buildVideoSynthesisPrompt,
+  combineVideoCoverage,
   MAX_VIDEO_DURATION,
   planVideoSegments,
 } from "./videoSummaryInputs";
@@ -43,11 +45,9 @@ const fileInput = [
   "-format_whitelist",
   "mov,matroska,webm,mpegts,avi,flv",
 ];
-const tokenPlanOrigin = "https://token-plan.cn-beijing.maas.aliyuncs.com";
-const tokenPlanFetch = createUserAIFetch(tokenPlanOrigin, {
-  timeoutMs: 60_000,
-  maxResponseBytes: 512 * 1024,
-});
+const MiB = 1024 * 1024;
+type SummaryAI = NonNullable<ReturnType<typeof getVideoSummaryAI>>;
+type Transcription = NonNullable<SummaryAI["transcription"]>;
 
 function pendingRun(data: JobData) {
   return and(
@@ -68,10 +68,9 @@ function fail(data: JobData, error: string) {
     .run();
 }
 
-async function transcribe(
+async function extractAudio(
   file: string,
   segment: VideoSegment,
-  key: string,
   signal: AbortSignal,
 ) {
   const { stdout: audio } = await exec(
@@ -101,46 +100,62 @@ async function transcribe(
       "mp3",
       "pipe:1",
     ],
-    { encoding: "buffer", signal, timeout: 40_000, maxBuffer: 2 * 1024 * 1024 },
+    { encoding: "buffer", signal, timeout: 60_000, maxBuffer: 12 * MiB },
   );
-  const response = await tokenPlanFetch(
-    `${tokenPlanOrigin}/api/v1/services/aigc/multimodal-generation/generation`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "qwen-audio-3.0-asr-flash",
-        input: {
-          messages: [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "input_audio",
-                  input_audio: {
-                    data: `data:audio/mpeg;base64,${audio.toString("base64")}`,
-                  },
+  return audio;
+}
+
+async function transcribe(
+  fetcher: ReturnType<typeof createUserAIFetch>,
+  settings: Transcription,
+  audio: Buffer,
+  signal: AbortSignal,
+) {
+  const headers = new Headers({ Authorization: `Bearer ${settings.apiKey}` });
+  let body: BodyInit;
+  if (settings.protocol === "openai") {
+    const form = new FormData();
+    form.set("model", settings.model);
+    form.set(
+      "file",
+      new Blob([Uint8Array.from(audio)], { type: "audio/mpeg" }),
+      "audio.mp3",
+    );
+    body = form;
+  } else {
+    headers.set("Content-Type", "application/json");
+    body = JSON.stringify({
+      model: settings.model,
+      input: {
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "input_audio",
+                input_audio: {
+                  data: `data:audio/mpeg;base64,${audio.toString("base64")}`,
                 },
-              ],
-            },
-          ],
-        },
-        parameters: { format: "mp3", sample_rate: 16000 },
-      }),
-      signal,
-    },
-  );
-  if (!response.ok) return null;
-  const result = z
-    .object({
-      output: z.object({ text: z.string().trim() }),
-    })
-    .safeParse(await response.json());
-  if (!result.success) return null;
-  return result.data.output.text;
+              },
+            ],
+          },
+        ],
+      },
+      parameters: { format: "mp3", sample_rate: 16000 },
+    });
+  }
+  const response = await fetcher(settings.endpoint, {
+    method: "POST",
+    headers,
+    body,
+    signal,
+  });
+  if (!response.ok) throw sanitizeUserAIError({ status: response.status });
+  const payload: unknown = await response.json();
+  const text = z.string().trim();
+  return settings.protocol === "openai"
+    ? z.object({ text }).parse(payload).text
+    : z.object({ output: z.object({ text }) }).parse(payload).output.text;
 }
 
 function segmentInput(file: string, segment: VideoSegment) {
@@ -170,6 +185,7 @@ async function encodeVideoSegment(
   segment: VideoSegment,
   directory: string,
   signal: AbortSignal,
+  maxBytes: number,
 ) {
   const output = join(directory, "clip.mp4");
   try {
@@ -192,6 +208,8 @@ async function encodeVideoSegment(
         "-maxrate",
         "1100k",
         "-bufsize",
+        "2200k",
+        "-bufsize",
         "1100k",
         "-movflags",
         "+faststart",
@@ -199,7 +217,7 @@ async function encodeVideoSegment(
       ],
       { signal, timeout: 60_000, maxBuffer: 64 * 1024 },
     );
-    if ((await stat(output)).size > 6 * 1024 * 1024) return null;
+    if ((await stat(output)).size > maxBytes) return null;
     return (await readFile(output)).toString("base64");
   } finally {
     await rm(output, { force: true });
@@ -245,6 +263,68 @@ async function sampleVideoSegment(
   } finally {
     await rm(framesDir, { recursive: true, force: true });
   }
+}
+
+async function transcribeTrack(
+  file: string,
+  duration: number,
+  ai: SummaryAI,
+  signal: AbortSignal,
+  deadline: number,
+  bookmarkId: string,
+) {
+  const settings = ai.transcription;
+  const result: (VideoSegment & { text: string })[] = [];
+  if (!settings) return result;
+  const fetcher = createUserAIFetch(settings.endpoint, {
+    allowedPrivateOrigins: ai.allowedPrivateOrigins,
+    timeoutMs: 120_000,
+    maxResponseBytes: 512 * 1024,
+  });
+  const pending = planVideoSegments(duration, settings.maxSeconds);
+  let consecutiveFailures = 0;
+  for (const segment of pending) {
+    signal.throwIfAborted();
+    if (Date.now() >= deadline || consecutiveFailures >= 3) break;
+    try {
+      const audio = await extractAudio(file, segment, signal);
+      if (audio.length === 0) throw new Error("Empty audio");
+      if (audio.length > settings.maxMiB * MiB) {
+        if (segment.end - segment.start < 2)
+          throw new Error("Audio limit too small");
+        const middle = (segment.start + segment.end) / 2;
+        // Put oversized inputs back in time order without sending them.
+        pending.splice(
+          pending.indexOf(segment) + 1,
+          0,
+          { start: segment.start, end: middle },
+          { start: middle, end: segment.end },
+        );
+        continue;
+      }
+      result.push({
+        ...segment,
+        text: await transcribe(fetcher, settings, audio, signal),
+      });
+      consecutiveFailures = 0;
+    } catch (error) {
+      signal.throwIfAborted();
+      logger.warn(
+        "[VideoSummary] Transcription failed for %s [%s–%s]: %s",
+        bookmarkId,
+        segment.start.toFixed(2),
+        segment.end.toFixed(2),
+        sanitizeUserAIError(error).code,
+      );
+      consecutiveFailures++;
+    }
+  }
+  logger.info(
+    "[VideoSummary] Transcribed %d audio piece(s) for %s",
+    result.length,
+    bookmarkId,
+  );
+  return result;
 }
 
 async function run({ data, abortSignal }: DequeuedJob<JobData>) {
@@ -354,41 +434,60 @@ async function run({ data, abortSignal }: DequeuedJob<JobData>) {
       user?.inferredTagLang,
       user?.interfaceLang,
     );
-    const segments = planVideoSegments(duration);
-    const notes: string[] = [];
-    const coverage: VideoSummarySegmentCoverage[] = [];
+    const videoBytes = ai.video.maxMiB * MiB;
+    // Reserve some room for muxing and variations near the encoder peak rate.
+    const videoSeconds = Math.min(
+      ai.video.maxSeconds,
+      Math.max(1, Math.floor((videoBytes * 8 * 0.85) / 1_100_000)),
+    );
+    const segments = planVideoSegments(duration, videoSeconds);
+    const notes: { start: number; text: string }[] = [];
+    const visuals: (VideoSegment &
+      Pick<VideoSummarySegmentCoverage, "visual">)[] = [];
     const opts = { abortSignal, schema: null };
     let frameCount = 0;
     let nativeAvailable = ai.tryNativeVideo;
     let latestError = "No video segment could be analyzed.";
     // Leave time to assemble a partial result instead of losing completed segments.
     const processingDeadline = Date.now() + 40 * 60 * 1000;
+    const transcripts = hasAudio
+      ? await transcribeTrack(
+          file,
+          duration,
+          ai,
+          abortSignal,
+          Date.now() + 10 * 60 * 1000,
+          bookmarkId,
+        )
+      : [];
+    for (const { start, end, text } of transcripts) {
+      const label = `[Audio ${start.toFixed(2)}s–${end.toFixed(2)}s]`;
+      // Keep long transcripts bounded per synthesis note without discarding their tail.
+      const chunks =
+        (text || "(No speech recognized)").match(/[\s\S]{1,1000}/gu) ?? [];
+      for (const chunk of chunks)
+        notes.push({ start, text: `${label}\n${chunk}` });
+    }
     let consecutiveFailures = 0;
 
     for (const segment of segments) {
       abortSignal.throwIfAborted();
-      const entry: VideoSummarySegmentCoverage = {
+      const entry: (typeof visuals)[number] = {
         ...segment,
         visual: null,
-        audio: hasAudio ? "missing" : "none",
       };
-      coverage.push(entry);
+      visuals.push(entry);
       if (Date.now() >= processingDeadline || consecutiveFailures >= 3)
         continue;
 
-      const transcript =
-        hasAudio && ai.tokenPlanKey
-          ? await transcribe(file, segment, ai.tokenPlanKey, abortSignal).catch(
-              () => null,
-            )
-          : null;
-      abortSignal.throwIfAborted();
       const promptFor = (visual: VideoSummarySegmentCoverage["visual"]) =>
         buildVideoSegmentPrompt({
           ...segment,
           language,
           prompt,
-          transcript: transcript ?? undefined,
+          audioHandledSeparately: transcripts.some(
+            ({ start, end }) => start < segment.end && end > segment.start,
+          ),
           visual,
         });
       try {
@@ -399,6 +498,7 @@ async function run({ data, abortSignal }: DequeuedJob<JobData>) {
             segment,
             directory,
             abortSignal,
+            videoBytes,
           ).catch(() => null);
           abortSignal.throwIfAborted();
           if (video) {
@@ -435,14 +535,11 @@ async function run({ data, abortSignal }: DequeuedJob<JobData>) {
             frameCount += frames.length;
           }
         }
-        if (!response && transcript !== null)
-          response = (await ai.client.inferFromText(promptFor(null), opts))
-            .response;
         if (response) {
-          if (transcript !== null) entry.audio = "transcribed";
-          notes.push(
-            `[${segment.start.toFixed(2)}s–${segment.end.toFixed(2)}s]\n${response.slice(0, 1000)}`,
-          );
+          notes.push({
+            start: segment.start,
+            text: `[Visuals ${segment.start.toFixed(2)}s–${segment.end.toFixed(2)}s]\n${response.slice(0, 1000)}`,
+          });
           consecutiveFailures = 0;
         } else {
           consecutiveFailures++;
@@ -459,6 +556,10 @@ async function run({ data, abortSignal }: DequeuedJob<JobData>) {
       return;
     }
 
+    const coverage = combineVideoCoverage(visuals, transcripts, hasAudio);
+    const orderedNotes = notes
+      .sort((a, b) => a.start - b.start)
+      .map(({ text }) => text);
     const partial = coverage.some(
       ({ visual, audio }) => !visual || audio === "missing",
     );
@@ -470,8 +571,12 @@ async function run({ data, abortSignal }: DequeuedJob<JobData>) {
     try {
       // Bound synthesis prompts even for accounts configured with smaller models.
       const condensed: string[] = [];
-      for (let i = 0; notes.length > 8 && i < notes.length; i += 8) {
-        const batch = notes.slice(i, i + 8);
+      for (
+        let i = 0;
+        orderedNotes.length > 8 && i < orderedNotes.length;
+        i += 8
+      ) {
+        const batch = orderedNotes.slice(i, i + 8);
         const result = await ai.client.inferFromText(
           buildVideoSynthesisPrompt(language, prompt, batch, partial),
           opts,
@@ -483,7 +588,7 @@ async function run({ data, abortSignal }: DequeuedJob<JobData>) {
           buildVideoSynthesisPrompt(
             language,
             prompt,
-            condensed.length ? condensed : notes,
+            condensed.length ? condensed : orderedNotes,
             partial,
           ),
           { ...opts, maxOutputTokens: VIDEO_SUMMARY_OUTPUT_TOKENS },

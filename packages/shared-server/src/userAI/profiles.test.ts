@@ -116,4 +116,57 @@ describe("personal AI profiles", () => {
       ).resolveEnabled("alice"),
     ).toThrow("DECRYPTION_FAILED");
   });
+
+  it("stores a separate transcription credential and binds it to the selected endpoint", () => {
+    store.save("alice", draft);
+    const config = {
+      revision: 0,
+      video: { maxSeconds: 25, maxMiB: 6 },
+      transcription: {
+        protocol: "dashscope" as const,
+        endpoint: "https://audio.example/transcribe",
+        model: "selected-model",
+        maxSeconds: 300,
+        maxMiB: 8,
+      },
+    };
+    expect(store.resolveTranscription("alice")).toBeNull();
+    expect(() => store.saveVideoPipeline("alice", config)).toThrow(
+      "KEY_REQUIRED",
+    );
+    const saved = store.saveVideoPipeline("alice", {
+      ...config,
+      transcriptionKey: "asr-private-token",
+    });
+    expect(saved.transcriptionKeyConfigured).toBe(true);
+    expect(JSON.stringify(saved)).not.toContain("asr-private-token");
+    expect(
+      db.select().from(userAIConfigs).get()?.encryptedTranscriptionKey,
+    ).not.toContain("asr-private-token");
+    expect(store.resolveTranscription("bob")).toBeNull();
+    expect(store.resolveTranscription("alice")).toMatchObject({
+      apiKey: "asr-private-token",
+      model: "selected-model",
+    });
+    expect(store.resolveEnabled("alice")?.apiKey).toBe("private-token");
+    expect(() =>
+      store.saveVideoPipeline("alice", {
+        ...config,
+        revision: 1,
+        transcription: {
+          ...config.transcription,
+          endpoint: "https://other.example/asr",
+        },
+      }),
+    ).toThrow("KEY_REENTRY_REQUIRED");
+    store.saveVideoPipeline("alice", {
+      ...config,
+      revision: 1,
+      transcription: null,
+    });
+    expect(store.resolveTranscription("alice")).toBeNull();
+    expect(store.getVideoPipeline("alice").transcriptionKeyConfigured).toBe(
+      false,
+    );
+  });
 });

@@ -64,7 +64,15 @@ beforeEach(() => {
       inferFromVideo: mocks.inferVideo,
       inferFromText: mocks.inferText,
     },
-    tokenPlanKey: "sk-sp-test",
+    transcription: {
+      protocol: "dashscope",
+      endpoint: "https://speech.example.com/custom/asr",
+      model: "configured-model",
+      apiKey: "test-key",
+      maxSeconds: 300,
+      maxMiB: 8,
+    },
+    video: { maxSeconds: 30, maxMiB: 6 },
     tryNativeVideo: true,
   });
   mocks.assetStream.mockImplementation(() =>
@@ -110,20 +118,21 @@ it("sends native video for all segments, including the end, and transcribes the 
   );
   await run();
   const [url, request] = mocks.asr.mock.calls[0];
-  expect(url).toMatch(
-    /^https:\/\/token-plan\.cn-beijing\.maas\.aliyuncs\.com\//,
-  );
+  expect(url).toBe("https://speech.example.com/custom/asr");
+  expect(JSON.parse(request.body).model).toBe("configured-model");
   expect(JSON.parse(request.body).input.messages[0].content[0]).toEqual({
     type: "input_audio",
     input_audio: {
       data: `data:audio/mpeg;base64,${Buffer.from("only audio").toString("base64")}`,
     },
   });
-  expect(mocks.asr).toHaveBeenCalledTimes(3);
+  expect(mocks.asr).toHaveBeenCalledTimes(1);
+  expect(
+    mocks.exec.mock.calls.find(([, args]) => args.at(-1) === "pipe:1")?.[1],
+  ).toContain("65");
   expect(mocks.inferVideo).toHaveBeenCalledTimes(3);
-  expect(mocks.inferVideo).toHaveBeenCalledWith(
+  expect(mocks.inferText).toHaveBeenCalledWith(
     expect.stringContaining("This was said out loud"),
-    Buffer.from("clip").toString("base64"),
     expect.anything(),
   );
   expect(mocks.update).toHaveBeenCalledWith(
@@ -157,6 +166,36 @@ it("falls back to dense frames across all segments if video is not accepted, and
         audioSeconds: null,
         coverage: expect.arrayContaining([
           { start: 60, end: 65, visual: "samples", audio: "missing" },
+        ]),
+      }),
+    }),
+  );
+});
+
+it("uses the selected multipart protocol and splits audio at its own limit", async () => {
+  const ai = mocks.getAI();
+  ai.transcription = {
+    ...ai.transcription,
+    protocol: "openai",
+    maxSeconds: 45,
+  };
+  ai.video.maxSeconds = 25;
+  mocks.asr
+    .mockResolvedValueOnce(Response.json({ text: "Opening audio" }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await run();
+  expect(mocks.asr).toHaveBeenCalledTimes(2);
+  expect(mocks.asr.mock.calls[0][1].body.get("model")).toBe("configured-model");
+  expect(mocks.asr.mock.calls[0][1].body.get("file").name).toBe("audio.mp3");
+  expect(mocks.inferVideo).toHaveBeenCalledTimes(3);
+  expect(mocks.update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      status: "success",
+      result: expect.objectContaining({
+        audioSeconds: 45,
+        coverage: expect.arrayContaining([
+          { start: 25, end: 45, visual: "video", audio: "transcribed" },
+          { start: 45, end: 50, visual: "video", audio: "missing" },
         ]),
       }),
     }),

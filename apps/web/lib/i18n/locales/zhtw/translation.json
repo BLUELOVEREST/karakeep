@@ -1,4 +1,17 @@
 {
+  "video_pipeline": {
+    "title": "影片分析",
+    "video_seconds": "畫面分段上限（秒）",
+    "video_size": "單段影片大小上限（MiB）",
+    "transcription": "語音轉錄",
+    "protocol": "轉錄介面協定",
+    "model": "轉錄模型",
+    "endpoint": "轉錄介面完整網址（HTTPS）",
+    "audio_seconds": "單次音訊長度上限（秒）",
+    "audio_size": "單次音訊大小上限（MiB）",
+    "save": "儲存影片設定",
+    "saved": "影片設定已儲存"
+  },
   "video_summary": {
     "title": "AI 影片摘要",
     "start": "產生摘要",
@@ -15,8 +28,7 @@
     "copied": "已複製摘要",
     "copy_failed": "無法自動複製，請選取摘要文字後複製。",
     "disclosure": "會將影片片段或擷取的畫面傳送給你設定的 AI 服務。支援語音辨識時也會傳送音軌。",
-    "partial": "部分完成",
-    "full_timeline": "已涵蓋全片（{{ranges}}）",
+    "full_visual_coverage": "畫面已涵蓋全片",
     "missing_video": "未分析畫面：{{ranges}}",
     "missing_audio": "未轉錄音軌：{{ranges}}",
     "sampled_video": "使用抽幀分析的時段：{{ranges}}",

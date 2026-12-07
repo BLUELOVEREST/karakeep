@@ -23,6 +23,7 @@ test("video summaries migrate without changing existing AI models and delete wit
     assert.deepEqual(migrate(db), [
       "0102_video_summary",
       "0103_import_staging_session_status_created_at_idx",
+      "0104_video_pipeline",
     ]);
     const profile = db
       .prepare(
@@ -50,7 +51,7 @@ test("adds the upstream import index to an already deployed v0.35 database", () 
   const db = new DatabaseSync(":memory:");
   try {
     migrate(db, entries.slice(0, 103));
-    assert.deepEqual(migrate(db), [
+    assert.deepEqual(migrate(db, entries.slice(0, 104)), [
       "0103_import_staging_session_status_created_at_idx",
     ]);
     assert.deepEqual(
@@ -62,6 +63,7 @@ test("adds the upstream import index to an already deployed v0.35 database", () 
         .map((column) => column.name),
       ["importSessionId", "status", "createdAt"],
     );
+    assert.deepEqual(migrate(db), ["0104_video_pipeline"]);
     assert.deepEqual(migrate(db), []);
   } finally {
     db.close();

@@ -729,6 +729,13 @@
       "when": 1796601600000,
       "tag": "0103_import_staging_session_status_created_at_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "6",
+      "when": 1796620200000,
+      "tag": "0104_video_pipeline",
+      "breakpoints": true
     }
   ]
 }

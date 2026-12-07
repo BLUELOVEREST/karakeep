@@ -1,4 +1,17 @@
 {
+  "video_pipeline": {
+    "title": "视频分析",
+    "video_seconds": "画面分段上限（秒）",
+    "video_size": "单段视频大小上限（MiB）",
+    "transcription": "语音转写",
+    "protocol": "转写接口协议",
+    "model": "转写模型",
+    "endpoint": "转写接口完整地址（HTTPS）",
+    "audio_seconds": "单次音频时长上限（秒）",
+    "audio_size": "单次音频大小上限（MiB）",
+    "save": "保存视频设置",
+    "saved": "视频设置已保存"
+  },
   "video_summary": {
     "title": "AI 视频摘要",
     "start": "生成摘要",
@@ -15,8 +28,7 @@
     "copied": "已复制摘要",
     "copy_failed": "无法自动复制，请选中摘要文字后复制。",
     "disclosure": "会将视频片段或抽取的画面发送给你配置的 AI 服务。支持语音识别时也会发送音轨。",
-    "partial": "部分完成",
-    "full_timeline": "已覆盖全片（{{ranges}}）",
+    "full_visual_coverage": "画面已覆盖全片",
     "missing_video": "未分析画面：{{ranges}}",
     "missing_audio": "未转写音轨：{{ranges}}",
     "sampled_video": "使用抽帧分析的时段：{{ranges}}",
