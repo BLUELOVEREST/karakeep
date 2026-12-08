@@ -4,8 +4,7 @@ import {
   UserAIProfiles,
   discoverUserAIModels,
   testUserAIConnection,
-  requestTranscription,
-  transcriptionTestAudio,
+  testTranscriptionConnection,
   sanitizeUserAIError,
 } from "@karakeep/shared-server";
 import serverConfig from "@karakeep/shared/config";
@@ -88,12 +87,9 @@ export const userAIRouter = router({
           message: "Enable transcription first.",
         });
       try {
-        await requestTranscription(
+        await testTranscriptionConnection(
           settings,
-          transcriptionTestAudio(),
-          "wav",
           serverConfig.userAI.allowedPrivateOrigins,
-          AbortSignal.timeout(20000),
         );
         return { passed: true };
       } catch (error) {

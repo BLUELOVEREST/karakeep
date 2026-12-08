@@ -6,7 +6,10 @@ import { UserAIProfiles } from "./profiles";
 export { UserAIProfiles } from "./profiles";
 export { UserAIError, sanitizeUserAIError } from "./errors";
 export { discoverUserAIModels, testUserAIConnection } from "./probes";
-export { requestTranscription, transcriptionTestAudio } from "./transcription";
+export {
+  requestTranscription,
+  testTranscriptionConnection,
+} from "./transcription";
 
 export function getVideoSummaryAI(db: DB, userId: string) {
   const profiles = new UserAIProfiles(db);

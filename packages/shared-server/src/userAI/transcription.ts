@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { VideoPipeline } from "@karakeep/shared/types/userAI";
 import { createUserAIFetch } from "@karakeep/shared/userAINetwork";
 import { sanitizeUserAIError } from "./errors";
+import { transcriptionProbeAudio } from "./transcriptionProbeAudio";
 
 type RequestSettings = NonNullable<VideoPipeline["transcription"]> & {
   apiKey: string;
@@ -68,21 +69,15 @@ export async function requestTranscription(
     : z.object({ output: z.object({ text }) }).parse(payload).output.text;
 }
 
-export function transcriptionTestAudio() {
-  const samples = 16000;
-  const bytes = samples * 2;
-  const audio = Buffer.alloc(44 + bytes);
-  audio.write("RIFF", 0);
-  audio.writeUInt32LE(36 + bytes, 4);
-  audio.write("WAVEfmt ", 8);
-  audio.writeUInt32LE(16, 16);
-  audio.writeUInt16LE(1, 20);
-  audio.writeUInt16LE(1, 22);
-  audio.writeUInt32LE(samples, 24);
-  audio.writeUInt32LE(samples * 2, 28);
-  audio.writeUInt16LE(2, 32);
-  audio.writeUInt16LE(16, 34);
-  audio.write("data", 36);
-  audio.writeUInt32LE(bytes, 40);
-  return audio;
+export function testTranscriptionConnection(
+  settings: RequestSettings,
+  allowedPrivateOrigins: string[],
+) {
+  return requestTranscription(
+    settings,
+    Buffer.from(transcriptionProbeAudio, "base64"),
+    "mp3",
+    allowedPrivateOrigins,
+    AbortSignal.timeout(20_000),
+  );
 }
