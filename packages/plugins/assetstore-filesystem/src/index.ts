@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pipeline } from "node:stream/promises";
 
 import type { AssetMetadata, AssetStore } from "@karakeep/shared/assetdb";
 import {
@@ -72,13 +74,22 @@ export class LocalFileSystemAssetStore implements AssetStore {
     const assetDir = this.getAssetDir(userId, assetId);
     await fs.promises.mkdir(assetDir, { recursive: true });
 
-    await Promise.all([
-      fs.promises.copyFile(assetPath, path.join(assetDir, "asset.bin")),
-      fs.promises.writeFile(
-        path.join(assetDir, "metadata.json"),
-        JSON.stringify(metadata),
-      ),
-    ]);
+    const stagedPath = path.join(assetDir, `.asset-${randomUUID()}.tmp`);
+    try {
+      // Avoid copyFile's kernel fast path, which can stall across NAS and overlay mounts.
+      await pipeline(
+        fs.createReadStream(assetPath),
+        fs.createWriteStream(stagedPath, { flags: "wx" }),
+      );
+      await fs.promises.rename(stagedPath, path.join(assetDir, "asset.bin"));
+    } catch (error) {
+      await fs.promises.rm(stagedPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+    await fs.promises.writeFile(
+      path.join(assetDir, "metadata.json"),
+      JSON.stringify(metadata),
+    );
     await fs.promises.rm(assetPath);
   }
 
