@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { replaceArchivedAssetUrls } from "../mediaArchive";
 import { SpiderXhsProvider } from "./spiderXhs";
 
 describe("SpiderXhsProvider", () => {
@@ -341,86 +342,114 @@ describe("SpiderXhsProvider", () => {
     });
   });
 
-  it("includes video links in markdown without using remote imageUrl as banner", async () => {
+  const videoLink = "https://xhslink.com/o/video";
+  const videoContext = {
+    url: videoLink,
+    jobId: "job-1",
+    userId: "user-1",
+    bookmarkId: "bookmark-1",
+    abortSignal: new AbortController().signal,
+  };
+  const videoNote = {
+    type: "video",
+    title: "露营短片",
+    desc: "周末记录 [捂脸R]\n#露营[话题]# <不是 HTML>",
+    user: { nickname: "Eric" },
+    images: [{ url: "https://sns-img.example.com/cover.jpg" }],
+    videos: [{ url: "https://sns-video.example.com/video.mp4?token=123" }],
+  };
+  const videoProvider = new SpiderXhsProvider({
+    endpoint: "http://127.0.0.1:18061/api/xhs/note",
+    downloadEndpoint: "http://127.0.0.1:18061/api/xhs/download",
+  });
+
+  it("archives a video note with one local player and the original caption", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ success: true, note: videoNote }))
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          files: [
+            {
+              kind: "image",
+              role: "cover",
+              path: "/downloads/n/cover.webp",
+              name: "cover.webp",
+              mimeType: "image/webp",
+            },
+            {
+              kind: "video",
+              role: "content",
+              path: "/downloads/n/video.mp4",
+              name: "video.mp4",
+              mimeType: "video/mp4",
+            },
+          ],
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const result = await videoProvider.resolve(videoContext);
+    expect(result.status).toBe("success");
+    if (result.status !== "success") throw new Error(result.status);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      url: videoLink,
+      mediaTypes: ["image", "video"],
+    });
+    const { htmlContent, archivableAssets } = result.content;
+    expect(result.content.skipVideoDownload).toBe(true);
+    expect(archivableAssets).toMatchObject([
+      {
+        kind: "image",
+        role: "cover",
+        path: "/downloads/n/cover.webp",
+        originalUrl: "/downloads/n/cover.webp",
+      },
+      {
+        kind: "video",
+        role: "content",
+        path: "/downloads/n/video.mp4",
+        originalUrl: "/downloads/n/video.mp4",
+      },
+    ]);
+    expect(htmlContent).toContain(
+      '<video src="/downloads/n/video.mp4" poster="/downloads/n/cover.webp"',
+    );
+    expect(htmlContent).not.toContain("<img");
+    expect(htmlContent).toContain(
+      "周末记录 [捂脸R]<br>#露营[话题]# &lt;不是 HTML&gt;",
+    );
+    expect(htmlContent).not.toMatch(/sns-|!\[image|\[video 1\]/);
+    const persisted = replaceArchivedAssetUrls(htmlContent, [
+      { originalUrl: "/downloads/n/cover.webp", assetUrl: "/api/assets/cover" },
+      { originalUrl: "/downloads/n/video.mp4", assetUrl: "/api/assets/video" },
+    ]);
+    expect(persisted).toContain(
+      '<video src="/api/assets/video" poster="/api/assets/cover"',
+    );
+    expect(persisted).not.toContain("/downloads/");
+  });
+
+  it("reports missing video instead of creating an archive with a broken player", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ success: true, note: videoNote }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
             success: true,
-            errorCode: null,
-            msg: "success",
-            note: {
-              type: "video",
-              title: "露营短片",
-              desc: "周末记录",
-              user: { nickname: "Eric" },
-              coverImageUrl: "https://sns-img.example.com/cover.jpg",
-              images: [
-                {
-                  url: "https://sns-img.example.com/cover.jpg",
-                  index: 0,
-                  width: null,
-                  height: null,
-                },
-              ],
-              videos: [
-                {
-                  url: "https://sns-video.example.com/video.mp4",
-                  index: 0,
-                  mimeType: "video/mp4",
-                  coverUrl: "https://sns-img.example.com/cover.jpg",
-                },
-              ],
-              assets: [
-                {
-                  kind: "image",
-                  url: "https://sns-img.example.com/cover.jpg",
-                  index: 0,
-                  role: "cover",
-                  mimeType: "image/jpeg",
-                },
-                {
-                  kind: "video",
-                  url: "https://sns-video.example.com/video.mp4",
-                  index: 1,
-                  role: "content",
-                  mimeType: "video/mp4",
-                  coverUrl: "https://sns-img.example.com/cover.jpg",
-                },
-              ],
-            },
+            files: [
+              { kind: "image", role: "cover", path: "/downloads/n/cover.webp" },
+            ],
           }),
-          { status: 200 },
         ),
-      ),
     );
-
-    const provider = new SpiderXhsProvider({
-      endpoint: "http://127.0.0.1:18061/api/xhs/note",
-    });
-
-    const result = await provider.resolve({
-      url: "https://www.xiaohongshu.com/explore/video123?xsec_token=ABCD",
-      jobId: "job-1",
-      userId: "user-1",
-      bookmarkId: "bookmark-1",
-      abortSignal: new AbortController().signal,
-    });
-
-    expect(result).toEqual({
-      status: "success",
-      content: {
-        title: "露营短片",
-        description: "周末记录",
-        author: "Eric",
-        imageUrl: null,
-        htmlContent:
-          "# 露营短片\n\n周末记录\n\n![image 1](https://sns-img.example.com/cover.jpg)\n\n[video 1](https://sns-video.example.com/video.mp4)",
-        archivableAssets: [],
-        finalUrl:
-          "https://www.xiaohongshu.com/explore/video123?xsec_token=ABCD",
-      },
+    expect(await videoProvider.resolve(videoContext)).toMatchObject({
+      status: "failure",
+      reason: expect.stringContaining("did not return a video file"),
     });
   });
 });

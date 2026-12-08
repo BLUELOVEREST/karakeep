@@ -4,6 +4,7 @@ import type {
   LinkResolverResult,
   ResolvedLinkAsset,
 } from "../types";
+import { buildVideoArchiveHtml } from "../videoArchiveHtml";
 
 export interface DouyinProviderOptions {
   endpoint: string;
@@ -35,17 +36,6 @@ function asDate(value: unknown): Date | null {
 
   const date = new Date(raw);
   return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-function escapeHtmlAttribute(value: string): string {
-  return escapeHtml(value).replace(/"/g, "&quot;");
 }
 
 function joinEndpoint(endpoint: string, path: string) {
@@ -163,38 +153,6 @@ function selectFirstItem(payload: UnknownRecord): UnknownRecord | null {
   return asRecord(items[0]);
 }
 
-function buildHtml(args: {
-  title: string | null;
-  author: string | null;
-  cover: ResolvedLinkAsset | null;
-  video: ResolvedLinkAsset | null;
-}) {
-  const html: string[] = ['<article class="douyin-archive">'];
-  html.push(
-    "<style>.douyin-archive{max-width:760px;margin:0 auto}.douyin-video{margin:0 0 24px}.douyin-video video{display:block;width:100%;max-height:80vh;border-radius:12px;background:#000}.douyin-meta{color:#666;font-size:14px}</style>",
-  );
-  if (args.title) {
-    html.push(`<h1>${escapeHtml(args.title)}</h1>`);
-  }
-  if (args.author) {
-    html.push(`<p class="douyin-meta">${escapeHtml(args.author)}</p>`);
-  }
-  if (args.video?.path) {
-    const poster = args.cover?.path
-      ? ` poster="${escapeHtmlAttribute(args.cover.path)}"`
-      : "";
-    html.push(
-      `<figure class="douyin-video"><video src="${escapeHtmlAttribute(args.video.path)}"${poster} controls preload="metadata" playsinline></video></figure>`,
-    );
-  } else if (args.cover?.path) {
-    html.push(
-      `<figure><img src="${escapeHtmlAttribute(args.cover.path)}" alt="${escapeHtmlAttribute(args.title ?? "Douyin cover")}"></figure>`,
-    );
-  }
-  html.push("</article>");
-  return html.join("");
-}
-
 export class DouyinProvider implements LinkResolverProvider {
   id = "douyin";
   fallbackPolicy = "fail_fast" as const;
@@ -296,7 +254,12 @@ export class DouyinProvider implements LinkResolverProvider {
             author,
             publisher: "抖音",
             imageUrl: cover?.path ?? null,
-            htmlContent: buildHtml({ title, author, cover, video }),
+            htmlContent: buildVideoArchiveHtml({
+              title,
+              author,
+              coverPath: cover?.path,
+              videoPath: video?.path,
+            }),
             finalUrl: input.url,
             datePublished: asDate(item.publishedAt),
             archivableAssets: assets,

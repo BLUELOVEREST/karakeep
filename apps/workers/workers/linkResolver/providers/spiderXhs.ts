@@ -4,6 +4,8 @@ import type {
   LinkResolverResult,
   ResolvedLinkAsset,
 } from "../types";
+import { resolveXiaohongshuMediaDownload } from "../../videoDownloader/xiaohongshu";
+import { buildVideoArchiveHtml } from "../videoArchiveHtml";
 
 export interface SpiderXhsProviderOptions {
   endpoint: string;
@@ -56,40 +58,6 @@ function extractImageItems(note: UnknownRecord): {
       const liveVideoUrl = asString(record?.liveVideoUrl);
       return liveVideoUrl?.startsWith("http") ? { url, liveVideoUrl } : { url };
     });
-}
-
-function extractVideoUrls(note: UnknownRecord): string[] {
-  const videos = note.videos;
-  if (Array.isArray(videos)) {
-    return videos
-      .map((video) => asString(asRecord(video)?.url))
-      .filter((url): url is string => !!url?.startsWith("http"));
-  }
-
-  const legacyVideoUrl = asString(asRecord(note.video)?.url);
-  return legacyVideoUrl?.startsWith("http") ? [legacyVideoUrl] : [];
-}
-
-function buildMarkdown(
-  title: string | null,
-  description: string | null,
-  imageUrls: string[],
-  videoUrls: string[],
-) {
-  const blocks: string[] = [];
-  if (title) {
-    blocks.push(`# ${title}`);
-  }
-  if (description) {
-    blocks.push(description);
-  }
-  imageUrls.forEach((imageUrl, index) => {
-    blocks.push(`![image ${index + 1}](${imageUrl})`);
-  });
-  videoUrls.forEach((videoUrl, index) => {
-    blocks.push(`[video ${index + 1}](${videoUrl})`);
-  });
-  return blocks.join("\n\n") || null;
 }
 
 function buildXiaohongshuImageHtml(
@@ -316,17 +284,79 @@ export class SpiderXhsProvider implements LinkResolverProvider {
       asString(note.description) ??
       asString(note.content);
     const author = asString(asRecord(note.user)?.nickname);
+    if (note.type === "video") {
+      if (!this.options.downloadEndpoint) {
+        return {
+          status: "failure",
+          retryable: false,
+          reason:
+            "Spider_XHS download endpoint is required for Xiaohongshu video notes",
+        };
+      }
+      const downloaded = await resolveXiaohongshuMediaDownload({
+        endpoint: this.options.downloadEndpoint,
+        url: input.url,
+        abortSignal: input.abortSignal,
+      });
+      if (downloaded.status === "failure") return downloaded;
+      const { coverFile, videoFile } = downloaded;
+      if (!videoFile) {
+        return {
+          status: "failure",
+          retryable: false,
+          reason: "Spider_XHS did not return a video file for this video note",
+        };
+      }
+      const archivableAssets: ResolvedLinkAsset[] = [];
+      if (coverFile) {
+        archivableAssets.push({
+          kind: "image",
+          role: "cover",
+          path: coverFile.path,
+          originalUrl: coverFile.path,
+          fileName: coverFile.name,
+          mimeType: coverFile.mimeType,
+        });
+      }
+      archivableAssets.push({
+        kind: "video",
+        role: "content",
+        path: videoFile.path,
+        originalUrl: videoFile.path,
+        fileName: videoFile.name,
+        mimeType: videoFile.mimeType,
+      });
+      return {
+        status: "success",
+        content: {
+          title,
+          author,
+          description,
+          publisher: "小红书",
+          finalUrl: input.url,
+          imageUrl: coverFile?.path ?? null,
+          htmlContent: buildVideoArchiveHtml({
+            title,
+            author,
+            description,
+            coverPath: coverFile?.path,
+            videoPath: videoFile.path,
+          }),
+          archivableAssets,
+          skipVideoDownload: true,
+        },
+      };
+    }
     const imageItems = extractImageItems(note);
-    const imageUrls = imageItems.map((image) => image.url);
-    const videoUrls = extractVideoUrls(note);
-    const noteType = asString(note.type);
     let archivableAssets: ResolvedLinkAsset[] = [];
-    const htmlContent =
-      noteType === "video"
-        ? buildMarkdown(title, description, imageUrls, videoUrls)
-        : buildXiaohongshuImageHtml(title, description, author, imageItems);
+    const htmlContent = buildXiaohongshuImageHtml(
+      title,
+      description,
+      author,
+      imageItems,
+    );
 
-    if (noteType !== "video" && imageUrls.length > 0) {
+    if (imageItems.length > 0) {
       if (!this.options.downloadEndpoint) {
         return {
           status: "failure",
@@ -358,7 +388,7 @@ export class SpiderXhsProvider implements LinkResolverProvider {
         htmlContent,
         archivableAssets,
         finalUrl: input.url,
-        ...(noteType !== "video" ? { skipVideoDownload: true } : {}),
+        skipVideoDownload: true,
       },
     };
   }
