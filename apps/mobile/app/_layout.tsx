@@ -56,9 +56,11 @@ export default Sentry.wrap(function RootLayout() {
 
   useEffect(() => {
     if (hasShareIntent) {
-      router.replace({
-        pathname: "sharing",
-      });
+      if (Platform.OS === "android") {
+        router.navigate("/sharing");
+      } else {
+        router.replace("/sharing");
+      }
     }
   }, [hasShareIntent]);
 
@@ -123,6 +125,11 @@ export default Sentry.wrap(function RootLayout() {
               name="sharing"
               options={{
                 headerShown: false,
+                ...(Platform.OS === "android" && {
+                  presentation: "transparentModal",
+                  contentStyle: { backgroundColor: "transparent" },
+                  gestureEnabled: false,
+                }),
               }}
             />
             <Stack.Screen

@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, Platform, Pressable, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useShareIntentContext } from "expo-share-intent";
+import { Check, Clock } from "lucide-react-native";
 import ErrorAnimation from "@/components/sharing/ErrorAnimation";
 import LoadingAnimation from "@/components/sharing/LoadingAnimation";
 import SuccessAnimation from "@/components/sharing/SuccessAnimation";
 import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
+import { getBookmarkDisplayTitle } from "@/lib/bookmarkDisplay";
 import { useTranslation } from "@/lib/i18n/hooks";
 import {
   isKnownUnreachable,
@@ -19,6 +21,7 @@ import useAppSettings, { useSettings } from "@/lib/settings";
 import { useUploadAsset } from "@/lib/upload";
 import { useConnectionStatus } from "@/lib/useConnectionStatus";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useColorScheme } from "nativewind";
 import { z } from "zod";
 
 import { useTRPC } from "@karakeep/shared-react/trpc";
@@ -26,8 +29,7 @@ import { BookmarkTypes, ZBookmark } from "@karakeep/shared/types/bookmarks";
 
 type Mode =
   | { type: "idle" }
-  | { type: "success"; bookmarkId: string }
-  | { type: "alreadyExists"; bookmarkId: string }
+  | { type: "success" | "alreadyExists"; bookmarkId: string; title: string }
   // Kept on the device until the server can be reached.
   | { type: "queued" }
   | { type: "error"; message: string };
@@ -55,6 +57,7 @@ function SaveBookmark({ setMode }: { setMode: (mode: Mode) => void }) {
     setMode({
       type: d.alreadyExists ? "alreadyExists" : "success",
       bookmarkId: d.id,
+      title: getBookmarkDisplayTitle(d),
     });
   };
 
@@ -147,8 +150,14 @@ const IDLE_ESCAPE_HATCH_MS = 5000;
 export default function Sharing() {
   const router = useRouter();
   const { t } = useTranslation();
+  const { colorScheme } = useColorScheme();
+  const isAndroid = Platform.OS === "android";
   const [mode, setMode] = useState<Mode>({ type: "idle" });
   const [showIdleEscapeHatch, setShowIdleEscapeHatch] = useState(false);
+  const hasResult =
+    mode.type === "success" ||
+    mode.type === "alreadyExists" ||
+    mode.type === "queued";
 
   const autoCloseTimeoutId = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -164,9 +173,9 @@ export default function Sharing() {
     return () => clearTimeout(timeoutId);
   }, [mode.type]);
 
-  // Auto dismiss the modal after saving.
+  // Android waits for an explicit action; keep the existing flow elsewhere.
   useEffect(() => {
-    if (mode.type === "idle") {
+    if (mode.type === "idle" || isAndroid) {
       return;
     }
 
@@ -182,7 +191,7 @@ export default function Sharing() {
         clearTimeout(autoCloseTimeoutId.current);
       }
     };
-  }, [mode.type]);
+  }, [isAndroid, mode.type, router]);
 
   const handleManage = () => {
     if (mode.type === "success" || mode.type === "alreadyExists") {
@@ -193,12 +202,103 @@ export default function Sharing() {
     }
   };
 
-  const handleDismiss = () => {
+  const handleDismiss = useCallback(() => {
     if (autoCloseTimeoutId.current) {
       clearTimeout(autoCloseTimeoutId.current);
     }
-    router.replace("/dashboard/(home)");
-  };
+    if (isAndroid && router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/dashboard/(home)");
+    }
+  }, [isAndroid, router]);
+
+  const handleReturnToApp = useCallback(() => {
+    handleDismiss();
+    BackHandler.exitApp();
+  }, [handleDismiss]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAndroid || !hasResult) {
+        return;
+      }
+      const subscription = BackHandler.addEventListener(
+        "hardwareBackPress",
+        () => {
+          handleReturnToApp();
+          return true;
+        },
+      );
+      return () => subscription.remove();
+    }, [handleReturnToApp, hasResult, isAndroid]),
+  );
+
+  if (isAndroid && hasResult) {
+    const isQueued = mode.type === "queued";
+    const StatusIcon = isQueued ? Clock : Check;
+    return (
+      <View className="flex-1 items-center justify-center bg-black/60 px-5">
+        <Animated.View
+          entering={FadeIn.duration(200)}
+          accessibilityViewIsModal
+          className="w-full max-w-[320px] gap-4 rounded-lg border border-border bg-white p-5 dark:bg-zinc-900"
+        >
+          <View className="items-center gap-2">
+            <View className="size-9 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-950">
+              <StatusIcon
+                size={20}
+                color={colorScheme === "dark" ? "#fcd34d" : "#92400e"}
+              />
+            </View>
+            <Text
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+              className="text-center text-lg font-semibold text-foreground"
+            >
+              {isQueued
+                ? t("sharing.dialog_queued")
+                : mode.type === "alreadyExists"
+                  ? t("sharing.dialog_existing")
+                  : t("sharing.dialog_saved")}
+            </Text>
+            <Text
+              numberOfLines={isQueued ? undefined : 1}
+              className="text-center text-sm text-muted-foreground"
+            >
+              {isQueued ? t("sharing.queued_subtitle") : mode.title}
+            </Text>
+          </View>
+          <View className="flex-row gap-2">
+            <Button
+              accessibilityRole="button"
+              androidRootClassName="flex-1 rounded-lg"
+              className="min-h-12 bg-amber-100 px-2 py-2 dark:bg-amber-950"
+              size="none"
+              variant="tonal"
+              onPress={handleReturnToApp}
+            >
+              <Text className="shrink text-center text-sm text-amber-900 dark:text-amber-200">
+                {t("sharing.return_to_app")}
+              </Text>
+            </Button>
+            <Button
+              accessibilityRole="button"
+              androidRootClassName="flex-1 rounded-lg"
+              className="min-h-12 rounded-lg border-0 bg-muted px-2 py-2"
+              size="none"
+              variant="secondary"
+              onPress={isQueued ? handleDismiss : handleManage}
+            >
+              <Text className="shrink text-center text-sm">
+                {t("sharing.stay_in_karakeep")}
+              </Text>
+            </Button>
+          </View>
+        </Animated.View>
+      </View>
+    );
+  }
 
   return (
     <View className="flex-1 items-center justify-center bg-background">
